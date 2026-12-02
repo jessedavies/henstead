@@ -39,6 +39,21 @@ Ideas parked while the core herding loop is tuned. Rough priority order within e
 
 # Henstead (cosy farm version): backlog
 
+## Built in the systems pass (December 2026)
+Breeds with their own egg colours (7), hearts from a daily pet, traits, finds under obstacles with a sniffing dog and a pity timer, the field journal (43 pages), orders on a noticeboard, rosettes and levels with unlocks, nest box, hay bale, pond, windmill, picnic tent, market stall, morning events (rain, golden day, fairy ring, parcel, stray hen), butterflies, idle animation, a day-end card with Sleep, the paper-and-wood UI with icons rendered from the models, rounded fox and snake, save v2. See docs/GAME_DESIGN.md.
+
+## Built in the building pass
+Modular coop (sideways and upstairs extensions, weathervane), proximity bonuses with a live preview (wells, fields, bees, windmill, feeder, dust bath, lantern, scarecrow, nest boxes), hay stacking, feeder, dust bath, sunflowers, bird bath, beehive. Levels 9 to 11 now unlock things.
+
+## Next for the systems
+- Levels 12 and up unlock nothing yet. Candidates: seasons, ducks for the pond, a second farm area.
+- Fences that join into pens with corner posts; a covered run that attaches to a coop.
+- Hens choosing nest boxes (eggs laid in the box, not only the coop's straw).
+- Wearables: put a find (headphones, flower crown) on a hen.
+- Balance by playtest: rosettes per day, order sizes, golden egg rate, how fast the journal fills.
+- Rounded hawk; walk animation for the new fox and snake.
+- Sound stings for finds and level ups (they reuse the win jingle now).
+
 Built: farmer (KayKit Ranger, animated) with a border collie and four whistles; day and night with no fail state; laying rule (fed, housed, calm); feed patches; clearing bushes, trees and rocks; free placement of fences, gates, coops and 10 decorations; buying hens and a rooster; hatching; named hens with mood cards and status icons; gentle hawk, fox and snake; an 11-step to-do list with an arrow and pulsing buttons; fence-aware pathfinding for hens; touch controls; pause menu; saving in the browser; KayKit models throughout except predators, scarecrow and eggs; real audio and music.
 
 ## Next
