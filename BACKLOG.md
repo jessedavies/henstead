@@ -45,9 +45,11 @@ Breeds with their own egg colours (7), hearts from a daily pet, traits, finds un
 ## Built in the building pass
 Modular coop (sideways and upstairs extensions, weathervane), proximity bonuses with a live preview (wells, fields, bees, windmill, feeder, dust bath, lantern, scarecrow, nest boxes), hay stacking, feeder, dust bath, sunflowers, bird bath, beehive. Levels 9 to 11 now unlock things.
 
+## Built in the pens pass
+Fences draw by dragging and snap to the nearest edge, posts on every joint, closed pens show a straw floor and keep the fox out, gates swap onto fences, a covered run attaches to a coop's front. Hens path around fences, only choose places they can reach, and give up on a spot when stuck.
+
 ## Next for the systems
 - Levels 12 and up unlock nothing yet. Candidates: seasons, ducks for the pond, a second farm area.
-- Fences that join into pens with corner posts; a covered run that attaches to a coop.
 - Hens choosing nest boxes (eggs laid in the box, not only the coop's straw).
 - Wearables: put a find (headphones, flower crown) on a hen.
 - Balance by playtest: rosettes per day, order sizes, golden egg rate, how fast the journal fills.

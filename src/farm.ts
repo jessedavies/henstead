@@ -6,7 +6,7 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { sfx, initAudio, setMuted, isMuted, useSamples, setMusic, isMusicOn, setAmbience, suspendAudio } from './audio';
 import { made, makeBoard, makeParcel, makeMushrooms, sized, egg as eggPiece, EGG_GEO, sparkle, rbox, ball, type Anim } from './pieces';
 import { icon } from './icons';
-import { makeCoopKit, makeFeeder, makeDustBath, makeHayStack, makeSunflowers, makeBirdBath, makeBeehive, BAY, DEPTH, coopHalf } from './buildings';
+import { makeCoopKit, makeFeeder, makeDustBath, makeHayStack, makeSunflowers, makeBirdBath, makeBeehive, makeRun, makePostGeo, BAY, DEPTH, RUN_D, coopHalf } from './buildings';
 import {
   EGGS, EGG_KINDS, BREEDS, BREED_IDS, TRAITS, TRAIT_IDS, FINDS, RARITY_WEIGHT, FIND_CHANCE, FIND_PITY, VISITORS, NEIGHBOURS, GIFTS,
   levelFor, xpFor, UNLOCKS, XP, breedOfColor, type EggKind, type BreedId, type TraitId, type Rarity,
@@ -52,7 +52,7 @@ const DEFS: Record<string, Def> = {
   bench: { name: 'Bench', cost: 2, rad: 0.8, decor: true, solid: true }, barrel: { name: 'Barrel', cost: 1, rad: 0.45, decor: true, solid: true },
   pumpkins: { name: 'Pumpkins', cost: 1, rad: 0.5, decor: true }, crate: { name: 'Veg crate', cost: 2, rad: 0.6, decor: true, solid: true },
   wheelbarrow: { name: 'Wheelbarrow', cost: 3, rad: 0.7, decor: true, solid: true }, well: { name: 'Well', cost: 6, rad: 1.0, decor: true, solid: true },
-  nestbox: { name: 'Nest box', cost: 3, rad: 0.6, solid: true, level: 2 }, haybale: { name: 'Hay bale', cost: 2, rad: 0.65, decor: true, solid: true, level: 3 },
+  nestbox: { name: 'Nest box', cost: 3, rad: 0.6, solid: true, level: 2 }, run: { name: 'Covered run', cost: 6, rad: 1, level: 2 }, haybale: { name: 'Hay bale', cost: 2, rad: 0.65, decor: true, solid: true, level: 3 },
   feeder: { name: 'Feeder', cost: 4, rad: 0.7, solid: true, level: 3 }, dustbath: { name: 'Dust bath', cost: 4, rad: 0.85, level: 5 },
   sunflowers: { name: 'Sunflowers', cost: 2, rad: 0.45, decor: true, level: 9 }, birdbath: { name: 'Bird bath', cost: 5, rad: 0.6, decor: true, solid: true, level: 10 },
   beehive: { name: 'Beehive', cost: 6, rad: 0.6, decor: true, solid: true, level: 11 },
@@ -319,7 +319,8 @@ function updateSniff(dt: number) {
 // ---------- placed items ----------
 // kinds: the colour of each egg waiting in a coop. bag: came from the bag, so removing it returns it there.
 // w, h: a coop's bays and storeys (or a hay stack's height). spent: eggs put into extensions, refunded on removal.
-type Item = { t: string; x: number; z: number; r: number; mesh: THREE.Group; open: boolean; eggs: number; brood: number; grow: number; servings: number; extra?: any; pop?: number; kinds: EggKind[]; bag?: boolean; anims?: Anim[]; w: number; h: number; spent: number };
+// run: a coop with a covered run along its front (its gate is the coop's `open`).
+type Item = { t: string; x: number; z: number; r: number; mesh: THREE.Group; open: boolean; eggs: number; brood: number; grow: number; servings: number; extra?: any; pop?: number; kinds: EggKind[]; bag?: boolean; anims?: Anim[]; w: number; h: number; spent: number; run?: boolean };
 const items: Item[] = [];
 const coops = () => items.filter(i => i.t === 'coop');
 const segOf = (i: Item) => (i.r ? [i.x, i.z - 1, i.x, i.z + 1] : [i.x - 1, i.z, i.x + 1, i.z]);
@@ -328,12 +329,13 @@ const door = (c: Item) => ({ x: c.x, z: c.z + DEPTH / 2 + 1.15 });
 const coopRect = (c: { x: number; z: number; w: number }) => { const h = coopHalf(c.w); return { x0: c.x - h.x - 0.1, x1: c.x + h.x + 0.65, z0: c.z - h.z - 0.1, z1: c.z + h.z + 0.15 }; };
 const inRect = (x: number, z: number, r: { x0: number; x1: number; z0: number; z1: number }, pad = 0) => x > r.x0 - pad && x < r.x1 + pad && z > r.z0 - pad && z < r.z1 + pad;
 
-function buildMesh(t: string, r: number, w = 1, h = 1): { mesh: THREE.Group; extra?: any } {
+function buildMesh(t: string, r: number, w = 1, h = 1, run = false): { mesh: THREE.Group; extra?: any } {
   if (t === 'fence') { const m = makeFence(); m.rotation.y = r ? Math.PI / 2 : 0; return { mesh: m }; }
   if (t === 'gate') { const g = makeGateItem(); g.group.rotation.y = r ? Math.PI / 2 : 0; return { mesh: g.group, extra: { leaf: g.leaf } }; }
   if (t === 'coop') {
     const k = makeCoopKit(w, h), vane = k.vane?.getObjectByName('vane');
-    return { mesh: k.group, extra: { eggs: k.eggs, anims: vane ? [(tt: number) => { vane.rotation.y = Math.sin(tt * 0.31) * 0.9 + Math.sin(tt * 1.7) * 0.08; }] : undefined } };
+    const rn = run ? makeRun(w) : null; if (rn) k.group.add(rn.group);
+    return { mesh: k.group, extra: { eggs: k.eggs, runGate: rn?.gate, anims: vane ? [(tt: number) => { vane.rotation.y = Math.sin(tt * 0.31) * 0.9 + Math.sin(tt * 1.7) * 0.08; }] : undefined } };
   }
   if (t === 'patch') { const p = makePatch(); return { mesh: p.group, extra: p }; }
   if (t === 'board') { const b = makeBoard(); return { mesh: b.group, extra: b }; }
@@ -343,6 +345,7 @@ function buildMesh(t: string, r: number, w = 1, h = 1): { mesh: THREE.Group; ext
   if (t === 'nestbox') { const n = made.nest(); n.obj.scale.setScalar(1.1); return wrap(n.obj); }
   if (t === 'haybale') return wrap(makeHayStack(h));
   if (t === 'feeder') return wrap(makeFeeder());
+  if (t === 'run') { const rn = makeRun(1).group; rn.position.z = -DEPTH / 2 - RUN_D / 2; return wrap(rn); }
   if (t === 'dustbath') return wrap(makeDustBath());
   if (t === 'sunflowers') return wrap(makeSunflowers());
   if (t === 'birdbath') return wrap(makeBirdBath());
@@ -358,7 +361,7 @@ function buildMesh(t: string, r: number, w = 1, h = 1): { mesh: THREE.Group; ext
   return { mesh: m };
 }
 function addItem(t: string, x: number, z: number, r: number, state: Partial<Item> = {}) {
-  const b = buildMesh(t, r, state.w || 1, state.h || 1);
+  const b = buildMesh(t, r, state.w || 1, state.h || 1, !!state.run);
   const it: Item = { t, x, z, r, mesh: b.mesh, extra: b.extra, open: false, eggs: 0, brood: 0, grow: -1, servings: 0, kinds: [], w: 1, h: 1, spent: 0, ...state };
   if (it.t === 'coop') { while (it.kinds.length < it.eggs) it.kinds.push('cream'); it.kinds.length = it.eggs; }
   it.anims = b.extra?.anims;
@@ -371,7 +374,7 @@ function addItem(t: string, x: number, z: number, r: number, state: Partial<Item
 /** Swaps an item's mesh after it grows (a coop extension, a taller hay stack), keeping its state. */
 function rebuildItem(it: Item) {
   scene.remove(it.mesh);
-  const b = buildMesh(it.t, it.r, it.w, it.h);
+  const b = buildMesh(it.t, it.r, it.w, it.h, !!it.run);
   it.mesh = b.mesh; it.extra = b.extra; it.anims = b.extra?.anims;
   it.mesh.position.set(it.x, 0, it.z); scene.add(it.mesh); it.pop = 0;
   navDirty(); refreshItem(it);
@@ -420,6 +423,18 @@ const NAV_N = 34, NAV_W = 68;
 let navBlock: Uint8Array | null = null, navH = new Uint8Array(0), navV = new Uint8Array(0);
 const navCache = new Map<number, Uint16Array>();
 function navDirty() { navBlock = null; navCache.clear(); }
+const ensureNav = () => { if (!navBlock) navBuild(); };
+// Walls: every fence, closed gate and covered-run side as a segment. Built with the nav grid and used for
+// collision, line-of-sight (can a hen walk straight there?), the hop animation and the fence posts.
+let walls: number[][] = [];
+/** The run around a coop's front: left, right, and the front either side of the gate (the gate too, when shut). */
+function runWalls(c: Item) {
+  const hx = coopHalf(c.w).x, z0 = c.z + DEPTH / 2, z1 = z0 + RUN_D, x0 = c.x - hx, x1 = c.x + hx;
+  const w = [[x0, z0, x0, z1], [x1, z0, x1, z1], [x0, z1, c.x - 0.72, z1], [c.x + 0.72, z1, x1, z1]];
+  if (!c.open) w.push([c.x - 0.72, z1, c.x + 0.72, z1]);
+  return w;
+}
+const runRect = (c: Item) => { const hx = coopHalf(c.w).x, z0 = c.z + DEPTH / 2; return { x0: c.x - hx, x1: c.x + hx, z0, z1: z0 + RUN_D }; };
 function navBuild() {
   const B = (navBlock = new Uint8Array(NAV_W * NAV_W)); navH = new Uint8Array(NAV_W * NAV_W); navV = new Uint8Array(NAV_W * NAV_W);
   const fill = (x: number, z: number, test: (cx: number, cz: number) => boolean, rad: number) => {
@@ -428,14 +443,18 @@ function navBuild() {
   };
   for (let j = 0; j < NAV_W; j++) for (let i = 0; i < NAV_W; i++) if (Math.hypot(i - NAV_N + 0.5, j - NAV_N + 0.5) > WORLD_R) B[j * NAV_W + i] = 1;
   for (const o of obstacles) if (o.alive) fill(o.x, o.z, (cx, cz) => dist(cx, cz, o.x, o.z) < o.r + 0.25, o.r + 1);
+  walls = [];
   for (const i of items) {
-    if (i.t === 'coop') { const rc = coopRect(i); fill(i.x, i.z, (cx, cz) => inRect(cx, cz, rc, 0.35), coopHalf(i.w).x + 2); }
+    if (i.t === 'coop') { const rc = coopRect(i); fill(i.x, i.z, (cx, cz) => inRect(cx, cz, rc, 0.35), coopHalf(i.w).x + 2); if (i.run) walls.push(...runWalls(i)); }
     else if (DEFS[i.t].solid) fill(i.x, i.z, (cx, cz) => dist(cx, cz, i.x, i.z) < DEFS[i.t].rad * 0.8, 2);
-    else if (i.t === 'fence' || (i.t === 'gate' && !i.open)) {
-      if (i.r) for (const cz of [i.z - 1, i.z]) navV[(cz + NAV_N) * NAV_W + i.x + NAV_N] = 1;
-      else for (const cx of [i.x - 1, i.x]) navH[(i.z + NAV_N) * NAV_W + cx + NAV_N] = 1;
-    }
+    else if (i.t === 'fence' || (i.t === 'gate' && !i.open)) walls.push(segOf(i));
   }
+  // walls become blocked edges between grid cells: a wall along z = k blocks moving between rows k-1 and k
+  for (const [ax, az, bx, bz] of walls) {
+    if (Math.abs(az - bz) < 0.01) { const j = Math.round(az) + NAV_N; for (let x = Math.min(ax, bx); x < Math.max(ax, bx) - 0.25; x += 0.5) { const i = Math.floor(x + 0.25) + NAV_N; if (i >= 0 && i < NAV_W && j >= 0 && j < NAV_W) navH[j * NAV_W + i] = 1; } }
+    else { const i = Math.round(ax) + NAV_N; for (let z = Math.min(az, bz); z < Math.max(az, bz) - 0.25; z += 0.5) { const j = Math.floor(z + 0.25) + NAV_N; if (i >= 0 && i < NAV_W && j >= 0 && j < NAV_W) navV[j * NAV_W + i] = 1; } }
+  }
+  buildRegions(); buildPosts(); buildPenFloors();
 }
 function navCan(i: number, j: number, di: number, dj: number) {
   const ni = i + di, nj = j + dj;
@@ -458,6 +477,7 @@ function navField(tx: number, tz: number) {
       if (navCan(i + di, j + dj, -di, -dj) || (k === key && i + di >= 0 && j + dj >= 0 && i + di < NAV_W && j + dj < NAV_W && !navBlock![n] && navCan(i, j, di, dj))) if (f[n] === 65535) { f[n] = f[k] + 1; q.push(n); }
     }
   }
+  if (navCache.size > 300) navCache.clear();
   navCache.set(key, f);
   return f;
 }
@@ -474,10 +494,79 @@ function navStep(x: number, z: number, tx: number, tz: number): Body | null {
   return best < d0 ? { x: i + bi - NAV_N + 0.5, z: j + bj - NAV_N + 0.5 } : null;
 }
 function nearFence(x: number, z: number) {
-  for (const i of items) if ((i.t === 'fence' || (i.t === 'gate' && !i.open)) && Math.abs(x - i.x) < 1.5 && Math.abs(z - i.z) < 1.5) {
-    const p = { x, z }; pushSeg(p, 0.45, segOf(i)); if (p.x !== x || p.z !== z) return true;
+  ensureNav();
+  for (const w of walls) {
+    if (Math.min(w[0], w[2]) - 1 > x || Math.max(w[0], w[2]) + 1 < x || Math.min(w[1], w[3]) - 1 > z || Math.max(w[1], w[3]) + 1 < z) continue;
+    const p = { x, z }; pushSeg(p, 0.45, w); if (p.x !== x || p.z !== z) return true;
   }
   return false;
+}
+
+// ---------- regions and pens ----------
+// Cells joined by walkable moves share a region. The biggest is the farm; any other region bounded by a wall is a
+// pen (closed, because a gate is shut). Hens only choose places in their own region, and the fox can't reach a pen.
+let region = new Int32Array(0), regionSize: number[] = [], regionWalled: boolean[] = [], mainRegion = 0, penCount = 0, penSeen = -1;
+const cellOf = (x: number, z: number) => clamp(Math.floor(z) + NAV_N, 0, NAV_W - 1) * NAV_W + clamp(Math.floor(x) + NAV_N, 0, NAV_W - 1);
+function buildRegions() {
+  region = new Int32Array(NAV_W * NAV_W).fill(-1); regionSize = []; regionWalled = [];
+  const q: number[] = [];
+  for (let start = 0; start < region.length; start++) {
+    if (navBlock![start] || region[start] >= 0) continue;
+    const id = regionSize.length; let n = 0, walled = false;
+    region[start] = id; q.length = 0; q.push(start);
+    for (let h = 0; h < q.length; h++) {
+      const k = q[h], i = k % NAV_W, j = (k / NAV_W) | 0; n++;
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const ni = i + di, nj = j + dj; if (ni < 0 || nj < 0 || ni >= NAV_W || nj >= NAV_W) continue;
+        const nk = nj * NAV_W + ni;
+        if (navBlock![nk]) continue;
+        if (!navCan(i, j, di, dj)) { walled = true; continue; }
+        if (region[nk] < 0) { region[nk] = id; q.push(nk); }
+      }
+    }
+    regionSize.push(n); regionWalled.push(walled);
+  }
+  mainRegion = regionSize.indexOf(Math.max(0, ...regionSize));
+  penCount = regionSize.filter((n, id) => isPen(id)).length;
+}
+const isPen = (id: number) => id >= 0 && id !== mainRegion && regionWalled[id] && regionSize[id] >= 2 && regionSize[id] <= 700;
+const regionAt = (x: number, z: number) => { ensureNav(); return region[cellOf(x, z)]; };
+/** Whether a hen at (x,z) is shut in a pen or a closed run: the fox can't get to her. */
+const penned = (x: number, z: number) => isPen(regionAt(x, z));
+const inRun = (x: number, z: number) => coops().some(c => c.run && inRect(x, z, runRect(c)));
+/** Whether the straight line between two points crosses a wall. */
+function wallBetween(ax: number, az: number, bx: number, bz: number) {
+  ensureNav();
+  for (const w of walls) {
+    const d1 = (w[2] - w[0]) * (az - w[1]) - (w[3] - w[1]) * (ax - w[0]), d2 = (w[2] - w[0]) * (bz - w[1]) - (w[3] - w[1]) * (bx - w[0]);
+    const d3 = (bx - ax) * (w[1] - az) - (bz - az) * (w[0] - ax), d4 = (bx - ax) * (w[3] - az) - (bz - az) * (w[2] - ax);
+    if (d1 * d2 < 0 && d3 * d4 <= 0) return true; // touching a wall's end counts: fence joints are not gaps
+  }
+  return false;
+}
+// Fence posts at every joint, corner and end, so runs read as one fence.
+const postGeo = (() => { const b = kit.box('fence_wood_straight'), s = 2 / 1.155; return makePostGeo((b[4] - b[1]) * s + 0.1); })();
+const postIM = new THREE.InstancedMesh(postGeo.post, postGeo.postMat, 600), capIM = new THREE.InstancedMesh(postGeo.cap, postGeo.capMat, 600);
+for (const m of [postIM, capIM]) { m.castShadow = true; m.receiveShadow = true; m.count = 0; m.frustumCulled = false; scene.add(m); }
+function buildPosts() {
+  const pts = new Map<string, [number, number]>();
+  for (const i of items) if (i.t === 'fence' || i.t === 'gate') { const sg = segOf(i); pts.set(sg[0] + ',' + sg[1], [sg[0], sg[1]]); pts.set(sg[2] + ',' + sg[3], [sg[2], sg[3]]); }
+  let n = 0;
+  for (const [x, z] of pts.values()) { if (n >= 600) break; tm4.makeTranslation(x, 0, z); postIM.setMatrixAt(n, tm4); capIM.setMatrixAt(n, tm4); n++; }
+  postIM.count = capIM.count = n; postIM.instanceMatrix.needsUpdate = capIM.instanceMatrix.needsUpdate = true;
+}
+// A soft straw-coloured floor inside closed pens, so you can see a pen has formed.
+const penFloor = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: 0xe7d58e, transparent: true, opacity: 0.32, depthWrite: false }));
+penFloor.position.y = 0.025; penFloor.renderOrder = -1; scene.add(penFloor);
+function buildPenFloors() {
+  const v: number[] = [];
+  for (let k = 0; k < region.length; k++) if (isPen(region[k])) {
+    const x = (k % NAV_W) - NAV_N, z = ((k / NAV_W) | 0) - NAV_N;
+    v.push(x, 0, z, x, 0, z + 1, x + 1, 0, z, x + 1, 0, z, x, 0, z + 1, x + 1, 0, z + 1);
+  }
+  penFloor.geometry.dispose(); penFloor.geometry = new THREE.BufferGeometry(); penFloor.geometry.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  if (penSeen >= 0 && penCount > penSeen && G.started) setTimeout(() => toast('A pen! With its gate shut, hens inside are safe from the fox.', 4200, 'item:gate'), 300);
+  penSeen = penCount;
 }
 
 // ---------- collision ----------
@@ -500,8 +589,9 @@ function collide(p: Body, r: number, fences: boolean) {
     } else if (DEFS[i.t].solid) {
       const d = dist(p.x, p.z, i.x, i.z), min = DEFS[i.t].rad * 0.8 + r;
       if (d < min && d > 1e-5) { const k = (min - d) / d; p.x += (p.x - i.x) * k; p.z += (p.z - i.z) * k; }
-    } else if (fences && (i.t === 'fence' || (i.t === 'gate' && !i.open))) { if (Math.abs(p.x - i.x) < 2 && Math.abs(p.z - i.z) < 2) pushSeg(p, r + 0.1, segOf(i)); }
+    }
   }
+  if (fences) { ensureNav(); for (const w of walls) if (p.x > Math.min(w[0], w[2]) - 1 && p.x < Math.max(w[0], w[2]) + 1 && p.z > Math.min(w[1], w[3]) - 1 && p.z < Math.max(w[1], w[3]) + 1) pushSeg(p, r + 0.1, w); }
   const d = Math.hypot(p.x, p.z);
   if (d > WORLD_R) { p.x *= WORLD_R / d; p.z *= WORLD_R / d; }
 }
@@ -652,7 +742,7 @@ type Hen = {
   fear: number; panic: number; bold: number; wx: number; wz: number; idle: number; jit: number; jitT: number; face: number; anim: number;
   model: ReturnType<typeof makeChicken>; state: 'out' | 'housed'; coop: Item | null; fed: number; spooked: boolean; rough: boolean; laid: boolean;
   eatT: number; patch: Item | null; seekT: number; lost: boolean; emote: THREE.Sprite; emoteKind: string;
-  breed: BreedId; trait: TraitId; hearts: number; petted: boolean; loveT: number; doubled: boolean; egg: EggKind | ''; bathT: number;
+  breed: BreedId; trait: TraitId; hearts: number; petted: boolean; loveT: number; doubled: boolean; egg: EggKind | ''; bathT: number; stuckT: number; lx: number; lz: number;
 };
 const hens: Hen[] = [];
 function addHen(o: Partial<Hen> & { x: number; z: number }) {
@@ -667,7 +757,7 @@ function addHen(o: Partial<Hen> & { x: number; z: number }) {
   const h: Hen = {
     vx: 0, vz: 0, fear: 0, panic: 0, bold: R(), wx: o.x, wz: o.z, idle: R() * 3, jit: 0, jitT: 0, face: R() * 6.28, anim: R() * 10,
     state: 'out', coop: null, fed: 0.3, spooked: false, rough: false, laid: false, eatT: 0, patch: null, seekT: R() * 4, lost: false, emote: makeEmote(model.group), emoteKind: '', cock: chick && R() < 0.2,
-    trait: TRAIT_IDS[(R() * TRAIT_IDS.length) | 0], hearts: 0, petted: false, loveT: 0, doubled: false, egg: '', bathT: 0,
+    trait: TRAIT_IDS[(R() * TRAIT_IDS.length) | 0], hearts: 0, petted: false, loveT: 0, doubled: false, egg: '', bathT: 0, stuckT: 0, lx: 0, lz: 0,
     ...o, name, color, chick, rooster, model, breed,
   };
   hens.push(h);
@@ -712,6 +802,7 @@ function findInteract(x: number, z: number, rad: number, click: boolean): Intera
     if (i.t === 'coop') { const d = door(i), lab = i.eggs ? `Collect ${i.eggs} egg${i.eggs > 1 ? 's' : ''}` : 'Look in the coop'; consider({ kind: 'coop', ref: i, label: lab, x: d.x, z: d.z - 0.3, reach: 1.9 }, click ? 1.6 : 1.0, -0.5); }
     else if (i.t === 'patch' && i.grow < 0) consider({ kind: 'patch', ref: i, label: 'Sow feed', x: i.x, z: i.z, reach: 2.1 }, 1.1);
     else if (i.t === 'gate') consider({ kind: 'gate', ref: i, label: i.open ? 'Close gate' : 'Open gate', x: i.x, z: i.z, reach: 2 }, 0.9, -0.3);
+    if (i.t === 'coop' && i.run) consider({ kind: 'gate', ref: i, label: i.open ? 'Shut the run' : 'Open the run', x: i.x, z: i.z + DEPTH / 2 + RUN_D + 0.2, reach: 2 }, 0.9, -0.3);
     else if (i.t === 'board') consider({ kind: 'board', ref: i, label: G.orders.length ? `Orders (${G.orders.length})` : 'Noticeboard', x: i.x, z: i.z + 0.6, reach: 1.9 }, 0.9, -0.2);
     else if (i.t === 'fairy' || i.t === 'mushrooms' || i.t === 'parcel') consider({ kind: 'pick', ref: i, label: i.t === 'fairy' ? 'Look inside the ring' : i.t === 'parcel' ? 'Open the parcel' : 'Pick mushrooms', x: i.x, z: i.z, reach: i.t === 'fairy' ? 2.2 : 1.5 }, i.t === 'fairy' ? 1.2 : 0.5, -0.4);
   }
@@ -985,10 +1076,24 @@ function buyBird(rooster: boolean, breed: BreedId = 'leghorn') {
 }
 // ---------- smart placement: extensions, stacking and what's nearby ----------
 const EXT = { side: 8, up: 10, upLevel: 4, maxW: 3, maxH: 2 };
-type Plan = { mode: 'new' | 'side' | 'up' | 'stack' | 'no'; it?: Item; x: number; z: number; w: number; h: number; cost: number; why: string };
+type Plan = { mode: 'new' | 'side' | 'up' | 'stack' | 'no' | 'swap' | 'attach'; it?: Item; x: number; z: number; w: number; h: number; cost: number; why: string; r: number };
 /** What placing build.sel at (x,z) would do: a new item, or grow one that's already there. */
 function planAt(t: string, x: number, z: number): Plan {
-  const s = snap(t, build.rot, x, z), base: Plan = { mode: 'new', x: s.x, z: s.z, w: 1, h: 1, cost: costOf(t), why: '' };
+  // Fences and gates turn to the nearest grid edge under the pointer, so drawing a pen needs no rotating.
+  let rot = build.rot;
+  if (t === 'fence' || t === 'gate') { const a = snap(t, 0, x, z), b = snap(t, 1, x, z); rot = dist(a.x, a.z, x, z) <= dist(b.x, b.z, x, z) ? 0 : 1; }
+  const s = snap(t, rot, x, z), base: Plan = { mode: 'new', x: s.x, z: s.z, w: 1, h: 1, cost: costOf(t), why: '', r: rot };
+  if (t === 'gate') { const f = items.find(i => i.t === 'fence' && i.x === s.x && i.z === s.z && i.r === rot); if (f) return { ...base, mode: 'swap', it: f, why: 'Swaps this fence for a gate.' }; }
+  if (t === 'run') {
+    const c = coops().find(c => { const rr = runRect(c); return inRect(x, z, { ...rr, z0: rr.z0 - 1 }, 0.4); });
+    if (!c) return { ...base, mode: 'no', why: 'A run goes along the front of a coop. Move it in front of one.' };
+    if (c.run) return { ...base, mode: 'no', it: c, x: c.x, z: c.z, w: c.w, h: c.h, why: 'This coop already has a run.' };
+    const rr = runRect(c); let clear = true;
+    for (let ox = rr.x0; ox <= rr.x1 + 4; ox += 4) nearObstacles(ox, (rr.z0 + rr.z1) / 2, o => { if (inRect(o.x, o.z, rr, o.r * 0.7)) clear = false; });
+    for (const i of items) if (i !== c && (i.t === 'coop' ? coopRect(i).x0 < rr.x1 && coopRect(i).x1 > rr.x0 && coopRect(i).z0 < rr.z1 && coopRect(i).z1 > rr.z0 : (i.t === 'fence' || i.t === 'gate' || DEFS[i.t].solid) && inRect(i.x, i.z, rr, 0.2))) clear = false;
+    if (!clear) return { ...base, mode: 'no', it: c, x: c.x, z: c.z, w: c.w, h: c.h, why: 'Clear the ground in front of the coop first.' };
+    return { ...base, mode: 'attach', it: c, x: c.x, z: c.z, w: c.w, h: c.h, cost: costOf(t), why: `A covered run along the coop's front: hawks can't reach hens inside, and with its gate shut, nor can the fox.` };
+  }
   if (t === 'coop' && !build.bag) {
     for (const c of coops()) {
       const rc = coopRect(c);
@@ -1056,18 +1161,18 @@ function updateGhost(dt: number) {
   if (!build.sel || build.sel === 'remove') { rangeRing.visible = false; plan = null; return; }
   const t = build.sel;
   plan = planAt(t, build.x, build.z);
-  const key = `${t}|${plan.mode}|${plan.w}|${plan.h}|${build.rot}`;
+  const key = `${t}|${plan.mode}|${plan.w}|${plan.h}|${plan.r}`;
   if (key !== ghostKey) {
     ghostKey = key;
     if (build.ghost) scene.remove(build.ghost);
-    build.ghost = buildMesh(t, build.rot, plan.w, plan.h).mesh;
+    build.ghost = t === 'run' ? (plan.it ? makeRun(plan.w).group : new THREE.Group()) : buildMesh(t, plan.r, plan.w, plan.h).mesh;
     build.ghost.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.material = ghostOk; m.castShadow = false; } });
     scene.add(build.ghost); build.ok = true;
   }
   const g = build.ghost!;
   g.visible = build.has; g.position.set(plan.x, plan.mode === 'up' ? 0.06 : 0.03, plan.z);
   if (plan.mode === 'up' || plan.mode === 'side' || plan.mode === 'stack') g.scale.setScalar(1.015); else g.scale.setScalar(1);
-  const ok = plan.mode !== 'no' && (plan.mode !== 'new' || canPlace(t, build.rot, plan.x, plan.z)) && G.eggs >= plan.cost;
+  const ok = plan.mode !== 'no' && (plan.mode !== 'new' || canPlace(t, plan.r, plan.x, plan.z)) && G.eggs >= plan.cost;
   if (ok !== build.ok) { build.ok = ok; g.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) m.material = ok ? ghostOk : ghostBad; }); }
   const nb = nearby(t, plan.x, plan.z, plan.it || null);
   rangeRing.visible = build.has && nb.range > 0;
@@ -1081,7 +1186,7 @@ function planText() {
   const t = build.sel, name = DEFS[t].name, nb = nearby(t, plan.x, plan.z, plan.it || null);
   const head = plan.mode === 'no' ? plan.why : plan.mode !== 'new' ? `${plan.why}${plan.cost ? ` ${plan.cost} eggs.` : ''}` : `${name}${plan.cost ? `, ${plan.cost} eggs` : ''}${build.bag ? ' (from your bag)' : ''}.`;
   const tail = plan.mode === 'no' ? '' : nb.lines.length ? ` ${nb.lines.map(l => l[0].toUpperCase() + l.slice(1)).join('. ')}.` : '';
-  const how = touchMode ? ' Drag, then tap Place.' : ' Click to place. R rotates.';
+  const how = t === 'fence' ? ' Press and drag to draw a fence line.' : touchMode ? ' Drag, then tap Place.' : ' Click to place.' + (t === 'gate' ? ' Put it on a fence to swap it in.' : ' R rotates.');
   return head + tail + (plan.mode === 'no' ? '' : how);
 }
 function placeAt(x: number, z: number) {
@@ -1100,6 +1205,16 @@ function placeAt(x: number, z: number) {
   if (!build.sel) return;
   const t = build.sel, pl = planAt(t, x, z);
   if (pl.mode === 'no') return toast(pl.why, 2600);
+  if (pl.mode === 'swap') {
+    if (G.eggs < pl.cost) return toast('Not enough eggs in the basket.');
+    const f = pl.it!; removeItem(f); spendEggs(pl.cost); addItem('gate', f.x, f.z, f.r); sfx.dig(); puff(f.x, 0.4, f.z, 0xd9c7a0, 5, 2); queueSave(); return;
+  }
+  if (pl.mode === 'attach') {
+    if (G.eggs < pl.cost) return toast('Not enough eggs in the basket.');
+    const c = pl.it!; spendEggs(pl.cost); c.spent += pl.cost; c.run = true; c.open = true; rebuildItem(c); addXP(XP.build * 2);
+    sfx.buy(); puff(c.x, 1.2, c.z + DEPTH / 2 + RUN_D / 2, 0xfff3c4, 14, 3);
+    toast('The run is up. Shut its gate at dusk and the whole flock is safe.', 4200, 'item:run'); queueSave(); return;
+  }
   if (pl.mode !== 'new') {
     const it = pl.it!;
     if (G.eggs < pl.cost) return toast('Not enough eggs in the basket.');
@@ -1112,13 +1227,13 @@ function placeAt(x: number, z: number) {
     queueSave();
     return;
   }
-  const s = { x: pl.x, z: pl.z }, cost = pl.cost;
-  if (!canPlace(t, build.rot, s.x, s.z)) return;
+  const s = { x: pl.x, z: pl.z }, cost = pl.cost, rot = pl.r;
+  if (!canPlace(t, rot, s.x, s.z)) return;
   if (G.eggs < cost) return toast('Not enough eggs in the basket.');
   spendEggs(cost);
   const fromBag = build.bag;
   if (fromBag) { G.bag[t]--; if (G.bag[t] <= 0) { delete G.bag[t]; selectBuild(null); } }
-  const it = addItem(t, s.x, s.z, build.rot, fromBag ? { bag: true } : {});
+  const it = addItem(t, s.x, s.z, rot, fromBag ? { bag: true } : {});
   if (fromBag) it.pop = 0;
   if (!fromBag) addXP(XP.build);
   sfx.dig(); puff(s.x, 0.3, s.z, 0xd9c7a0, 5, 2);
@@ -1191,6 +1306,8 @@ canvas.addEventListener('pointerdown', e => {
   if (!G.started || pinch || !groundAt(e)) return;
   if (build.sel) {
     build.x = hit.x; build.z = hit.z; build.has = true;
+    // fences are drawn: press and drag to lay a line, on touch as well as with a mouse
+    if (build.sel === 'fence') { painting = true; pointerDown = true; paintKey = ''; paintAt(hit.x, hit.z); return; }
     if (!touchMode || build.sel === 'remove') placeAt(hit.x, hit.z); else pointerDown = true;
     return;
   }
@@ -1205,10 +1322,18 @@ canvas.addEventListener('pointermove', e => {
   if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pinch && pointers.size === 2) { zoom = clamp(pinch.zoom * pinch.d / pinchDist(), 0.5, 1.5); return; }
   if (!G.started || !groundAt(e)) return;
-  if (build.sel) { if (!touchMode || pointerDown) { build.x = hit.x; build.z = hit.z; build.has = true; } }
+  if (build.sel) { if (!touchMode || pointerDown) { build.x = hit.x; build.z = hit.z; build.has = true; if (painting) paintAt(hit.x, hit.z); } }
   else if (pointerDown && !farmer.pending) { farmer.target = { x: hit.x, z: hit.z }; marker.position.set(hit.x, 0.05, hit.z); }
 });
-const pointerEnd = (e: PointerEvent) => { pointers.delete(e.pointerId); if (pointers.size < 2) pinch = null; pointerDown = false; };
+const pointerEnd = (e: PointerEvent) => { pointers.delete(e.pointerId); if (pointers.size < 2) pinch = null; pointerDown = false; painting = false; };
+let painting = false, paintKey = '';
+/** Lays a fence on the grid edge under the pointer, once per edge, while dragging. Gaps you can't build on are skipped quietly. */
+function paintAt(x: number, z: number) {
+  const pl = planAt('fence', x, z), key = `${pl.x},${pl.z},${pl.r}`;
+  if (key === paintKey) return; paintKey = key;
+  if (pl.mode !== 'new' || !canPlace('fence', pl.r, pl.x, pl.z)) return;
+  addItem('fence', pl.x, pl.z, pl.r); sfx.dig(); puff(pl.x, 0.3, pl.z, 0xd9c7a0, 3, 1.5); queueSave();
+}
 window.addEventListener('pointerup', pointerEnd);
 window.addEventListener('pointercancel', pointerEnd);
 for (const ev of ['gesturestart', 'gesturechange', 'contextmenu']) document.addEventListener(ev, e => e.preventDefault());
@@ -1313,7 +1438,7 @@ function updateDog(dt: number) {
 }
 
 function spook(x: number, z: number, rad: number) {
-  for (const h of hens) if (h.state === 'out' && h.trait !== 'brave' && dist(h.x, h.z, x, z) < rad * (h.trait === 'shy' ? 1.3 : 1)) { h.spooked = true; h.panic = 1; h.patch = null; h.eatT = 0; }
+  for (const h of hens) if (h.state === 'out' && h.trait !== 'brave' && dist(h.x, h.z, x, z) < rad * (h.trait === 'shy' ? 1.3 : 1) && !wallBetween(x, z, h.x, h.z)) { h.spooked = true; h.panic = 1; h.patch = null; h.eatT = 0; }
   sfx.cluck(1);
 }
 function updateHens(dt: number) {
@@ -1333,9 +1458,12 @@ function updateHens(dt: number) {
     let ax = 0, az = 0;
     if (strength > 0) {
       const s = fleeMax * Math.pow(strength, 0.6); ax += (dx / d) * s; az += (dz / d) * s;
-      if (dog.mode === 'bring') { const fd = dist(h.x, h.z, farmer.x, farmer.z) || 1; ax += ((farmer.x - h.x) / fd) * 2.5; az += ((farmer.z - h.z) / fd) * 2.5; } // driven hens head for the farmer
+      if (dog.mode === 'bring') { // driven hens head for the farmer, through a gate if there's a fence between
+        let gx = farmer.x, gz = farmer.z; if (wallBetween(h.x, h.z, gx, gz)) { const wp = navStep(h.x, h.z, gx, gz); if (wp) { gx = wp.x; gz = wp.z; } }
+        const fd = dist(h.x, h.z, gx, gz) || 1; ax += ((gx - h.x) / fd) * 2.5; az += ((gz - h.z) / fd) * 2.5;
+      }
     }
-    if (fox.state === 'hunt') {
+    if (fox.state === 'hunt' && !wallBetween(h.x, h.z, fox.x, fox.z)) {
       const fx = h.x - fox.x, fz = h.z - fox.z, fd = Math.hypot(fx, fz) || 0.01;
       if (fd < 5) { const s = 1 - fd / 5; ax += (fx / fd) * 5 * s; az += (fz / fd) * 5 * s; h.fear = Math.max(h.fear, s); }
     }
@@ -1344,7 +1472,7 @@ function updateHens(dt: number) {
       if (o === h || o.state !== 'out') continue;
       const ox = h.x - o.x, oz = h.z - o.z, od = Math.hypot(ox, oz) || 0.01;
       if (od < 0.85) { ax += (ox / od) * (0.85 - od) * 7; az += (oz / od) * (0.85 - od) * 7; }
-      if (od < 5.5) { nx += o.x; nz += o.z; nvx += o.vx; nvz += o.vz; cnt++; }
+      if (od < 5.5 && !wallBetween(h.x, h.z, o.x, o.z)) { nx += o.x; nz += o.z; nvx += o.vx; nvz += o.vz; cnt++; }
     }
     if (cnt && h.fear > 0.08) {
       const w = 1.7 * h.fear * (1 - h.panic * 0.8);
@@ -1403,7 +1531,14 @@ function updateHens(dt: number) {
       }
     }
     if (calm && !sleeping) {
-      const wx = h.wx - h.x, wz = h.wz - h.z, wl = Math.hypot(wx, wz);
+      // Walk to the target, around fences: if a wall is in the way, follow the grid path (through a gate) instead.
+      let tx = h.wx, tz = h.wz;
+      const far = Math.hypot(tx - h.x, tz - h.z) > 0.3;
+      if (far && wallBetween(h.x, h.z, tx, tz)) { const wp = navStep(h.x, h.z, tx, tz); if (wp) { tx = wp.x; tz = wp.z; } else { h.wx = h.x; h.wz = h.z; h.idle = 0; tx = h.x; tz = h.z; } }
+      // and if she hasn't got anywhere for two seconds, she picks somewhere else
+      const moved = Math.hypot(h.x - h.lx, h.z - h.lz) / Math.max(dt, 1e-3); h.lx = h.x; h.lz = h.z;
+      if (far && moved < 0.15) { h.stuckT += dt; if (h.stuckT > 2) { h.stuckT = 0; h.wx = h.x; h.wz = h.z; h.idle = 0; if (h.patch) { h.patch = null; h.seekT = 3; } } } else h.stuckT = 0;
+      const wx = tx - h.x, wz = tz - h.z, wl = Math.hypot(wx, wz);
       if (wl > 0.3) { ax += (wx / wl) * walk; az += (wz / wl) * walk; }
       else if (ph === 'day' && h.eatT <= 0) {
         h.idle -= dt;
@@ -1413,7 +1548,7 @@ function updateHens(dt: number) {
             // Nosy hens trail the dog; everyone else drifts near the rooster. Shy hens don't stray far.
             const near: Body | null = h.trait === 'nosy' && R() < 0.7 ? dog : roo && roo !== h && roo.state === 'out' && R() < 0.75 ? roo : null;
             const a = R() * 6.283, r = (near ? 1 + R() * 3.5 : 2 + R() * 6) * (h.trait === 'shy' ? 0.55 : 1), x = (near || h).x + Math.cos(a) * r, z = (near || h).z + Math.sin(a) * r;
-            if (isOpen(x, z, 1)) { h.wx = x; h.wz = z; break; }
+            if (isOpen(x, z, 1) && regionAt(x, z) === regionAt(h.x, h.z)) { h.wx = x; h.wz = z; break; } // only somewhere she can actually reach
           }
         }
       }
@@ -1454,7 +1589,7 @@ function updateHawk(dt: number) {
     if (h.timer > 0) return;
     h.timer = 55 + R() * 40;
     const crows = items.filter(i => i.t === 'scarecrow');
-    const prey = outHens().filter(c => c.trait !== 'brave' && !crows.some(s => dist(c.x, c.z, s.x, s.z) < 9));
+    const prey = outHens().filter(c => c.trait !== 'brave' && !inRun(c.x, c.z) && !crows.some(s => dist(c.x, c.z, s.x, s.z) < 9));
     if (!prey.length) return;
     h.target = prey[(R() * prey.length) | 0]; h.state = 'circle'; h.t = 0; h.a = R() * 6.28; h.y = 11;
     sfx.hawk(); if (theRooster()) sfx.crow();
@@ -1493,7 +1628,7 @@ function updatePred(p: Pred, dt: number) {
     if (!G.started || (isFox ? ph === 'day' || G.day < 3 : ph !== 'day' || G.day < 4 || G.clock < 20)) return;
     p.timer -= dt;
     if (p.timer > 0) return;
-    const hasEggs = coops().some(c => c.eggs > 0);
+    const hasEggs = coops().some(c => c.eggs > 0 && !(c.run && !c.open));
     if (isFox ? !outHens().length && !hasEggs : !hasEggs) { p.timer = 8; return; }
     let best = -1;
     for (let i = 0; i < 8; i++) { const a = R() * 6.283, rr = WORLD_R - 3, x = Math.cos(a) * rr, z = Math.sin(a) * rr, d = dist(x, z, farmer.x, farmer.z); if (d > best) { best = d; p.x = x; p.z = z; } }
@@ -1507,8 +1642,9 @@ function updatePred(p: Pred, dt: number) {
   p.t += dt;
   if (p.state === 'hunt') {
     let tx = 0, tz = 0, td = 1e9, hen: Hen | null = null, coop: Item | null = null;
-    if (isFox) for (const h of outHens()) { const d = dist(h.x, h.z, p.x, p.z); if (d < td) { td = d; hen = h; tx = h.x; tz = h.z; } }
-    if (!hen) for (const c of coops()) if (c.eggs > 0) { const dr = door(c), d = dist(dr.x, dr.z, p.x, p.z); if (d < td) { td = d; coop = c; tx = dr.x; tz = dr.z - 0.3; } }
+    if (isFox) for (const h of outHens()) { if (penned(h.x, h.z)) continue; const d = dist(h.x, h.z, p.x, p.z); if (d < td) { td = d; hen = h; tx = h.x; tz = h.z; } }
+    // eggs behind a shut run are safe
+    if (!hen) for (const c of coops()) if (c.eggs > 0 && !(c.run && !c.open)) { const dr = door(c), d = dist(dr.x, dr.z, p.x, p.z); if (d < td) { td = d; coop = c; tx = dr.x; tz = dr.z - 0.3; } }
     if (dist(p.x, p.z, farmer.x, farmer.z) < 3 || dist(p.x, p.z, dog.x, dog.z) < 3) { p.state = 'flee'; toast(isFox ? 'The fox ran off.' : 'The snake slid away.'); }
     else if ((!hen && !coop) || p.t > (isFox ? 26 : 40)) p.state = 'flee';
     else if (hen && td < 0.9) { spook(tx, tz, 5); toast('The fox scattered the hens left outside.'); p.state = 'flee'; }
@@ -1774,7 +1910,7 @@ function save() {
     basket: G.basket, bag: G.bag, xp: G.xp, journal: G.journal, orders: G.orders, orderSeq: G.orderSeq, sinceFind: G.sinceFind,
     weather: G.weather, today: G.today, summaryShown: G.summaryShown,
     gone: obstacles.filter(o => !o.alive).map(o => o.id),
-    items: items.map(i => ({ t: i.t, x: i.x, z: i.z, r: i.r, open: i.open, eggs: i.eggs, brood: i.brood, grow: i.grow, servings: i.servings, kinds: i.kinds, bag: i.bag, gift: i.extra?.gift, who: i.extra?.who, w: i.w, h: i.h, spent: i.spent })),
+    items: items.map(i => ({ t: i.t, x: i.x, z: i.z, r: i.r, open: i.open, eggs: i.eggs, brood: i.brood, grow: i.grow, servings: i.servings, kinds: i.kinds, bag: i.bag, gift: i.extra?.gift, who: i.extra?.who, w: i.w, h: i.h, spent: i.spent, run: i.run })),
     hens: hens.map(h => ({ name: h.name, color: h.color, chick: h.chick, rooster: h.rooster, cock: h.cock, x: h.x, z: h.z, fed: h.fed, spooked: h.spooked, rough: h.rough, laid: h.laid, housed: h.state === 'housed' ? items.indexOf(h.coop!) : -1, breed: h.breed, trait: h.trait, hearts: h.hearts, petted: h.petted })),
     farmer: { x: farmer.x, z: farmer.z },
   };
@@ -1805,7 +1941,7 @@ function loadFarm(s: any) {
   } else G.basket = { cream: s.eggs }; // a v1 farm: every egg so far was cream
   G.eggs = basketTotal(); G.level = levelFor(G.xp);
   for (const id of s.gone) if (obstacles[id]) clearObstacle(obstacles[id], true);
-  for (const i of s.items) { if (!DEFS[i.t]) continue; const it = addItem(i.t, i.x, i.z, i.r, { open: i.open, eggs: i.eggs, brood: i.brood, grow: i.grow, servings: i.servings, kinds: i.kinds || [], bag: i.bag, w: i.w || 1, h: i.h || 1, spent: i.spent || 0 }); if (i.gift) Object.assign(it.extra, { gift: i.gift, who: i.who }); }
+  for (const i of s.items) { if (!DEFS[i.t]) continue; const it = addItem(i.t, i.x, i.z, i.r, { open: i.open, eggs: i.eggs, brood: i.brood, grow: i.grow, servings: i.servings, kinds: i.kinds || [], bag: i.bag, w: i.w || 1, h: i.h || 1, spent: i.spent || 0, run: !!i.run }); if (i.gift) Object.assign(it.extra, { gift: i.gift, who: i.who }); }
   for (const h of s.hens) {
     const n = addHen({ name: h.name, color: h.color, chick: h.chick, rooster: h.rooster, x: h.x, z: h.z, fed: h.fed, spooked: h.spooked, rough: h.rough, laid: h.laid, breed: h.breed, trait: h.trait, hearts: h.hearts || 0, petted: !!h.petted });
     n.cock = h.cock;
@@ -1864,6 +2000,7 @@ function step(dt: number) {
       if (i.t === 'patch' && i.grow >= 0 && i.grow < 1) { const b = i.grow; i.grow += (dt / 70) * patchGrowth(i); if (i.grow >= 1) { i.grow = 1; i.servings = 8; } if (((b * 6) | 0) !== ((i.grow * 6) | 0) || i.grow >= 1) refreshItem(i); }
       if (i.pop !== undefined && i.pop < 1) { i.pop = Math.min(1, i.pop + dt * 3.5); i.mesh.scale.setScalar(1 + Math.sin(i.pop * Math.PI) * 0.22); }
       if (i.t === 'gate') i.extra.leaf.rotation.y = lerp(i.extra.leaf.rotation.y, i.open ? 1.45 : 0, Math.min(1, dt * 6));
+      if (i.extra?.runGate) i.extra.runGate.rotation.y = lerp(i.extra.runGate.rotation.y, i.open ? -1.6 : 0, Math.min(1, dt * 6));
       if (i.anims) for (const a of i.anims) a(G.clock, dt, 1);
       if (i.t === 'parcel' || i.t === 'fairy' || i.t === 'mushrooms') i.mesh.position.y = Math.abs(Math.sin(G.clock * 2.4)) * (i.t === 'parcel' ? 0.15 : 0.03);
     }
@@ -1899,5 +2036,5 @@ fillIcons();
 $('ovBtn').textContent = saved ? `Continue, day ${G.day}` : 'Start the farm';
 ($('ovBtn') as HTMLButtonElement).disabled = false;
 $('ovNew').hidden = !saved;
-(window as any).__hs = { build, renderer, scene, screen: (x: number, y: number, z: number) => { const v = new THREE.Vector3(x, y, z).project(camera); return [((v.x + 1) / 2) * window.innerWidth, ((1 - v.y) / 2) * window.innerHeight]; }, G, farmer, dog, hawk, fox, snake, hens, items, obstacles, standing, step, giveFind, addXP, addEggs, dawn, openJournal, openOrders, fillOrder, pet, makeOrder, whistle, addItem, buyBird, doInteract, findInteract, toggleBuild, selectBuild, placeAt, save, DAY, DUSK, CYCLE };
+(window as any).__hs = { build, navStep, wallBetween, regionAt, ensureNav, getWalls: () => walls, renderer, scene, screen: (x: number, y: number, z: number) => { const v = new THREE.Vector3(x, y, z).project(camera); return [((v.x + 1) / 2) * window.innerWidth, ((1 - v.y) / 2) * window.innerHeight]; }, G, farmer, dog, hawk, fox, snake, hens, items, obstacles, standing, step, giveFind, addXP, addEggs, dawn, openJournal, openOrders, fillOrder, pet, makeOrder, whistle, addItem, buyBird, doInteract, findInteract, toggleBuild, selectBuild, placeAt, save, DAY, DUSK, CYCLE };
 requestAnimationFrame(frame);

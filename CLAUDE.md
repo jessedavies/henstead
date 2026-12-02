@@ -40,11 +40,13 @@ Game design (loops, rewards, every system and why): `docs/GAME_DESIGN.md`. Histo
 - **Finds are fixed per obstacle** by `hidesFind()` (its own hash of id and seed), not by `wrand`, so adding finds never changes a saved landscape.
 - **Coops are rectangles, not circles.** A coop item has `w` bays and `h` storeys; placement, collision, navigation and nest boxes all use `coopRect()`. Extending a coop moves its centre (`it.x`) and rebuilds its mesh with `rebuildItem()`. `spent` records eggs put into extensions so removal refunds them.
 - **Placement goes through `planAt()`**, which decides new item, coop extension, upstairs, hay stacking or refusal; `nearby()` lists proximity bonuses and `patchGrowth()` applies them. Keep the preview text and the simulation reading the same rules.
+- **Walls and regions drive movement.** `navBuild()` collects every fence, closed gate and covered-run side into `walls`, marks them on the nav grid, then labels regions (`buildRegions`), places fence posts and draws pen floors. Collision, `wallBetween()` (line of sight), `regionAt()`, `penned()` and `inRun()` all read from it. Anything that adds a barrier must go into `walls`, or hens will try to walk through it.
+- **A covered run belongs to its coop** (`it.run`; its gate is the coop's `open`). It's rebuilt with the coop when the coop widens.
 - **Sheets pause the farm.** While a reveal, journal, orders or day-end card is open, `step()` doesn't run.
 - **The claude.ai artifact host serves no .bin or .glb files**, hence the base64 `.b64.txt` copies the production build writes. Pages serves the binaries directly.
 
 ## Debugging
-`window.__hs` exposes game state and helpers (`G`, `farmer`, `dog`, `hens`, `items`, `obstacles`, `standing` (trees, with fade `f`), `step(dt)`, `giveFind(id,x,z)`, `addXP`, `addEggs(kind,n)`, `dawn()`, `openJournal`, `openOrders`, `fillOrder(id)`, `pet(hen)`, `makeOrder`, `whistle`, `buyBird`, `placeAt`, `selectBuild`, `toggleBuild`, `save`, `renderer`, `scene`, `screen(x,y,z)`). Example: `for (let i = 0; i < 300; i++) __hs.step(1/30)` advances ten seconds.
+`window.__hs` exposes game state and helpers (`G`, `farmer`, `dog`, `hens`, `items`, `obstacles`, `standing` (trees, with fade `f`), `step(dt)`, `giveFind(id,x,z)`, `addXP`, `addEggs(kind,n)`, `dawn()`, `openJournal`, `openOrders`, `fillOrder(id)`, `pet(hen)`, `makeOrder`, `whistle`, `buyBird`, `placeAt`, `build`, `navStep`, `wallBetween`, `regionAt`, `ensureNav`, `getWalls()`, `selectBuild`, `toggleBuild`, `save`, `renderer`, `scene`, `screen(x,y,z)`). Example: `for (let i = 0; i < 300; i++) __hs.step(1/30)` advances ten seconds.
 
 ## Assets
 - KayKit models by Kay Lousberg, CC0. All 27 free packs (original zips) are on the `kaykit-packs` branch of this repo. To use more models: unzip the packs into a folder, add names to `tools/models.json`, run `KAYKIT_DIR=that/folder python3 tools/pack_models.py tools/models.json assets/models`.

@@ -81,6 +81,9 @@ Placing something next to the right neighbour does more than placing it alone. T
 
 | Placement | What happens |
 |---|---|
+| Fences drawn into a loop | A pen. Fences snap to the nearest grid edge and can be drawn by dragging; every joint gets a post. A closed pen shows a straw floor, and with its gate shut the fox can't reach hens inside. |
+| Gate on a fence | Swaps the fence for a gate. |
+| Covered run on a coop's front | Level 2, 6 eggs. Wire roof: hawks can't reach hens inside. Gate shut: nor can the fox or snake, and the eggs are safe too. Widens with the coop. |
 | Coop beside a coop | Extends it sideways into one longer coop (up to 3 bays). 8 eggs instead of 12, +4 room per storey. |
 | Coop on top of a coop | Adds an upstairs with its own door and ramp (level 4). 10 eggs, +4 room per bay. |
 | Bigger coops | Get a weathervane rooster, so the upgrade shows from across the farm. |
@@ -96,3 +99,6 @@ Placing something next to the right neighbour does more than placing it alone. T
 | Scarecrow (9) | Hawks leave nearby hens alone. |
 
 The coop is Henstead's own model (`src/buildings.ts`), modular so extensions read as one building: barn-red planks with white trim on stone footings, a slate roof, round gable windows, a nest-box lean-to, a hen ramp and a straw nest where the eggs show in their colours.
+
+### How hens get around
+Hens live in regions: every patch of ground they can walk to without crossing a wall. They only pick places in their own region, walk straight when nothing's in the way and follow the grid path (through an open gate) when a fence is, and give up on a spot after two seconds of not getting anywhere. Flocking only pulls on hens on the same side of a fence. In testing, hens spent 0.1 seconds in 40 pressed against a wall.

@@ -107,7 +107,7 @@ export const levelFor = (xp: number) => { let l = 1; while (l + 1 < LEVEL_XP.len
 export const xpFor = (level: number) => (level < LEVEL_XP.length ? LEVEL_XP[level] : LEVEL_XP[LEVEL_XP.length - 1] + (level - LEVEL_XP.length + 1) * 500);
 /** What each level unlocks: build-menu ids, breeds, or features. Shown on the level-up card. */
 export const UNLOCKS: Record<number, { items?: string[]; breeds?: BreedId[]; note?: string }> = {
-  2: { items: ['nestbox'], note: 'Nest boxes beside a coop give it room for two more birds.' },
+  2: { items: ['nestbox', 'run'], note: 'Nest boxes give a coop more room. A covered run keeps hawks off, and with the gate shut, the fox out.' },
   3: { items: ['haybale', 'feeder'], breeds: ['araucana'], note: 'A feeder keeps hungry hens topped up. Hay bales stack.' },
   4: { items: ['pond'], breeds: ['australorp'], note: 'Coops can have an upstairs now: place a coop on top of one.' },
   5: { items: ['dustbath'], breeds: ['marans'], note: 'A dust bath calms spooked hens. The noticeboard takes a third order.' },

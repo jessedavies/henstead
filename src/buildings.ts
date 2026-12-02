@@ -253,3 +253,60 @@ export function makeHayStack(n = 1) {
   }
   mergeStatic(g); return g;
 }
+
+// ---------- the covered run ----------
+export const RUN_D = 3.6, RUN_H = 1.55;
+let wireTex: THREE.CanvasTexture | null = null;
+/** Chicken wire: a hexagon mesh drawn once into a small repeating texture. */
+function wire() {
+  if (wireTex) return wireTex;
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!;
+  g.strokeStyle = '#ffffff'; g.lineWidth = 2.2;
+  const hex = (cx: number, cy: number, r: number) => { g.beginPath(); for (let k = 0; k < 7; k++) { const a = (k / 6) * Math.PI * 2 + Math.PI / 6; g[k ? 'lineTo' : 'moveTo'](cx + Math.cos(a) * r, cy + Math.sin(a) * r); } g.stroke(); };
+  for (const [x, y] of [[0, 0], [32, 0], [64, 0], [16, 28], [48, 28], [0, 56], [32, 56], [64, 56]]) hex(x, y, 17);
+  wireTex = new THREE.CanvasTexture(c); wireTex.wrapS = wireTex.wrapT = THREE.RepeatWrapping; wireTex.colorSpace = THREE.SRGBColorSpace;
+  return wireTex;
+}
+function wirePanel(w: number, h: number) {
+  const t = wire().clone(); t.repeat.set(w * 2.4, h * 2.4); t.needsUpdate = true;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshLambertMaterial({ color: PAL.metal, map: t, alphaMap: t, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide, depthWrite: false }));
+  m.name = 'wire'; return m;
+}
+/**
+ * A covered run along the front of a coop of w bays: wooden frame, chicken wire on the sides and roof, a gate in
+ * the middle of the front. Built in coop space (the coop's front wall is at z = DEPTH/2). `gate` swings open.
+ */
+export function makeRun(w: number) {
+  const g = new THREE.Group(), W = BAY * w, hx = W / 2, z0 = DEPTH / 2, z1 = z0 + RUN_D, zm = (z0 + z1) / 2;
+  const frame = new THREE.Group(); g.add(frame);
+  // posts at the corners and every 1.4 along the long sides, with a top rail all round and a low kick board
+  const posts: [number, number][] = [[-hx, z1], [hx, z1], [-hx, z0 + 0.1], [hx, z0 + 0.1], [-0.72, z1], [0.72, z1]];
+  for (let x = -hx + 1.4; x < hx - 0.6; x += 1.4) if (Math.abs(x) > 0.9) posts.push([x, z1]);
+  for (let z = z0 + 1.2; z < z1 - 0.4; z += 1.2) posts.push([-hx, z], [hx, z]);
+  for (const [x, z] of posts) frame.add(bx(0.14, RUN_H, 0.14, PAL.wood, x, RUN_H / 2, z));
+  frame.add(bx(W + 0.14, 0.12, 0.14, PAL.trim, 0, RUN_H, z1));
+  for (const sx of [-1, 1]) frame.add(bx(0.14, 0.12, RUN_D, PAL.trim, sx * hx, RUN_H, zm));
+  for (const sx of [-1, 1]) frame.add(bx(0.06, 0.24, RUN_D, PAL.woodDark, sx * hx, 0.12, zm, 0.3));
+  for (const [a, b] of [[-hx, -0.72], [0.72, hx]]) frame.add(bx(b - a, 0.24, 0.06, PAL.woodDark, (a + b) / 2, 0.12, z1, 0.3));
+  // a ridge of roof slats over the run, so it reads as covered from the camera
+  for (let x = -hx + 0.35; x < hx; x += 0.7) frame.add(bx(0.12, 0.05, RUN_D + 0.2, PAL.woodDark, x, RUN_H + 0.08, zm, 0.3));
+  mergeStatic(frame);
+  // wire: two sides, the front either side of the gate, and the roof
+  for (const sx of [-1, 1]) { const p = wirePanel(RUN_D, RUN_H - 0.24); p.rotation.y = Math.PI / 2; p.position.set(sx * hx, (RUN_H + 0.24) / 2, zm); g.add(p); }
+  for (const [a, b] of [[-hx, -0.72], [0.72, hx]]) { const p = wirePanel(b - a, RUN_H - 0.24); p.position.set((a + b) / 2, (RUN_H + 0.24) / 2, z1); g.add(p); }
+  const roof = wirePanel(W, RUN_D); roof.rotation.x = -Math.PI / 2; roof.position.set(0, RUN_H + 0.02, zm); g.add(roof);
+  // the gate: a wooden frame with wire, hinged on its left post
+  const gate = new THREE.Group(); gate.position.set(-0.72, 0, z1); gate.name = 'runGate'; g.add(gate);
+  gate.add(bx(0.1, RUN_H - 0.15, 0.1, PAL.wood, 1.4, (RUN_H - 0.15) / 2, 0));
+  for (const y of [0.12, RUN_H - 0.22]) gate.add(bx(1.4, 0.1, 0.08, PAL.wood, 0.7, y, 0));
+  const brace = bx(1.5, 0.08, 0.06, PAL.wood, 0.7, (RUN_H - 0.1) / 2, 0); brace.rotation.z = Math.atan2(RUN_H - 0.34, 1.4); gate.add(brace);
+  const gp = wirePanel(1.36, RUN_H - 0.34); gp.position.set(0.7, (RUN_H - 0.1) / 2, 0); gate.add(gp);
+  gate.add(bx(0.08, 0.14, 0.12, PAL.metalDark, 1.3, RUN_H / 2, 0.05)); // latch
+  return { group: g, gate };
+}
+/** A fence post with a little cap, used at every joint, corner and end of a fence line. */
+export function makePostGeo(h: number) {
+  const post = new RoundedBoxGeometry(0.2, h, 0.2, 2, 0.04).translate(0, h / 2, 0);
+  const cap = new RoundedBoxGeometry(0.28, 0.08, 0.28, 2, 0.03).translate(0, h + 0.04, 0);
+  return { post: shade(post), cap: shade(cap), postMat: mat(PAL.woodDark), capMat: mat(PAL.wood) };
+}
