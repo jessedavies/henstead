@@ -122,6 +122,12 @@ export const sfx = {
   pop() { if (play('pop' + (1 + ((Math.random() * 3) | 0)), 0.8)) return; tone('triangle', [[0, 300], [0.12, 700]], 0.2); noise(0.15, 1500, 0.12); },
   home() { tone('triangle', [[0, 880], [0.12, 880]], 0.14); tone('triangle', [[0, 1320], [0.2, 1320]], 0.12, { at: 0.08 }); },
   dusk() { [523, 392, 330].forEach((f, i) => tone('triangle', [[0, f], [0.5, f]], 0.16, { at: i * 0.28 })); },
+  /** A sparkly run up for a find. */
+  find() { [1047, 1319, 1568, 2093].forEach((f, i) => tone('triangle', [[0, f], [0.2, f]], 0.11, { at: i * 0.07 })); tone('sine', [[0, 3136], [0.5, 3136]], 0.04, { at: 0.3, vib: 18 }); },
+  /** A soft two-note coo for a petted hen. */
+  heart() { tone('sine', [[0, 880], [0.1, 880]], 0.1); tone('sine', [[0, 1320], [0.22, 1320]], 0.09, { at: 0.09 }); },
+  /** A bigger fanfare for a level up. */
+  level() { [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => tone('triangle', [[0, f], [0.24, f]], 0.15, { at: i * 0.11 })); },
   win() { [523, 659, 784, 1047].forEach((f, i) => tone('triangle', [[0, f], [0.22, f]], 0.16, { at: i * 0.13 })); },
   lose() { [392, 330, 262].forEach((f, i) => tone('triangle', [[0, f], [0.35, f]], 0.16, { at: i * 0.25 })); },
 };

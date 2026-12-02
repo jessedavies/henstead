@@ -1,8 +1,16 @@
 import * as THREE from 'three';
-import { makeHawk, makeFox, makeSnake, makeEgg, mat, setSoftStyle, HEN_COLORS } from './models';
+import { makeHawk, mat, setSoftStyle } from './models';
 import { makeDog, makeChicken, makeFarmer, makeCoop, makePatch, makeDecor, makeFence, makeGateItem, treeModel, bushModel, modelWidth, ROCKS, PEBBLES, GRASS } from './kitmodels';
 import * as kit from './kit';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { sfx, initAudio, setMuted, isMuted, useSamples, setMusic, isMusicOn, setAmbience, suspendAudio } from './audio';
+import { made, makeBoard, makeParcel, makeMushrooms, sized, egg as eggPiece, EGG_GEO, sparkle, rbox, ball, type Anim } from './pieces';
+import { icon } from './icons';
+import { makeCoopKit, makeFeeder, makeDustBath, makeHayStack, makeSunflowers, makeBirdBath, makeBeehive, BAY, DEPTH, coopHalf } from './buildings';
+import {
+  EGGS, EGG_KINDS, BREEDS, BREED_IDS, TRAITS, TRAIT_IDS, FINDS, RARITY_WEIGHT, FIND_CHANCE, FIND_PITY, VISITORS, NEIGHBOURS, GIFTS,
+  levelFor, xpFor, UNLOCKS, XP, breedOfColor, type EggKind, type BreedId, type TraitId, type Rarity,
+} from './content';
 
 setSoftStyle();
 useSamples('audio/');
@@ -33,9 +41,10 @@ function vnoise(x: number, z: number) {
 // ---------- tunables ----------
 const DAY = 150, DUSK = 40, NIGHT = 15, CYCLE = DAY + DUSK + NIGHT;
 const WORLD_R = 32, COOP_CAP = 4;
-const NAMES = ['Mabel', 'Dot', 'Clementine', 'Peggy', 'Hazel', 'Biscuit', 'Nora', 'Pip', 'Marigold', 'Olive', 'Betty', 'Juniper', 'Flossie', 'Wren', 'Dolly', 'Maple', 'Tilly', 'Ginger', 'Poppy', 'Ethel', 'Honey', 'Myrtle', 'Fern', 'Bramble'];
+const NAMES = ['Mabel', 'Dot', 'Clementine', 'Peggy', 'Hazel', 'Bunty', 'Nora', 'Pip', 'Marigold', 'Olive', 'Betty', 'Juniper', 'Flossie', 'Wren', 'Dolly', 'Maple', 'Tilly', 'Ginger', 'Poppy', 'Ethel', 'Honey', 'Myrtle', 'Fern', 'Bramble'];
 // solid: blocks walking. 'hay' is the log pile (kept as the saved id).
-const DEFS: Record<string, { name: string; cost: number; rad: number; decor?: boolean; solid?: boolean }> = {
+type Def = { name: string; cost: number; rad: number; decor?: boolean; solid?: boolean; level?: number; bagOnly?: boolean; fixed?: boolean };
+const DEFS: Record<string, Def> = {
   fence: { name: 'Fence', cost: 0, rad: 0 }, gate: { name: 'Gate', cost: 1, rad: 0 },
   patch: { name: 'Feed patch', cost: 2, rad: 1.3 }, coop: { name: 'Coop', cost: 12, rad: 2.2 },
   flowers: { name: 'Flowers', cost: 1, rad: 0.35, decor: true }, hay: { name: 'Log pile', cost: 1, rad: 0.75, decor: true, solid: true },
@@ -43,7 +52,16 @@ const DEFS: Record<string, { name: string; cost: number; rad: number; decor?: bo
   bench: { name: 'Bench', cost: 2, rad: 0.8, decor: true, solid: true }, barrel: { name: 'Barrel', cost: 1, rad: 0.45, decor: true, solid: true },
   pumpkins: { name: 'Pumpkins', cost: 1, rad: 0.5, decor: true }, crate: { name: 'Veg crate', cost: 2, rad: 0.6, decor: true, solid: true },
   wheelbarrow: { name: 'Wheelbarrow', cost: 3, rad: 0.7, decor: true, solid: true }, well: { name: 'Well', cost: 6, rad: 1.0, decor: true, solid: true },
+  nestbox: { name: 'Nest box', cost: 3, rad: 0.6, solid: true, level: 2 }, haybale: { name: 'Hay bale', cost: 2, rad: 0.65, decor: true, solid: true, level: 3 },
+  feeder: { name: 'Feeder', cost: 4, rad: 0.7, solid: true, level: 3 }, dustbath: { name: 'Dust bath', cost: 4, rad: 0.85, level: 5 },
+  sunflowers: { name: 'Sunflowers', cost: 2, rad: 0.45, decor: true, level: 9 }, birdbath: { name: 'Bird bath', cost: 5, rad: 0.6, decor: true, solid: true, level: 10 },
+  beehive: { name: 'Beehive', cost: 6, rad: 0.6, decor: true, solid: true, level: 11 },
+  pond: { name: 'Pond', cost: 8, rad: 1.8, decor: true, solid: true, level: 4 }, windmill: { name: 'Windmill', cost: 15, rad: 1.5, solid: true, level: 6 },
+  tent: { name: 'Picnic tent', cost: 6, rad: 1.2, decor: true, solid: true, level: 7 }, market: { name: 'Market stall', cost: 12, rad: 1.4, solid: true, level: 8 },
+  board: { name: 'Noticeboard', cost: 0, rad: 0.9, solid: true, fixed: true },
+  fairy: { name: 'Fairy ring', cost: 0, rad: 1.2, fixed: true }, mushrooms: { name: 'Mushrooms', cost: 0, rad: 0.4, fixed: true }, parcel: { name: 'Parcel', cost: 0, rad: 0.4, fixed: true },
 };
+for (const f of FINDS) DEFS['find:' + f.id] = { name: f.name, cost: 0, rad: 0.4, decor: true, bagOnly: true };
 const HEN_COST = 5, ROO_COST = 8;
 
 // ---------- renderer / scene ----------
@@ -83,7 +101,7 @@ window.addEventListener('resize', resize);
 resize();
 
 // ---------- landscape ----------
-type Obstacle = { id: number; x: number; z: number; r: number; alive: boolean; bush: boolean; rock: boolean; im: THREE.InstancedMesh; i: number; k: number; rot: number; shake: number };
+type Obstacle = { id: number; x: number; z: number; r: number; alive: boolean; bush: boolean; rock: boolean; im: THREE.InstancedMesh; i: number; k: number; rot: number; shake: number; spark?: THREE.Group };
 const obstacles: Obstacle[] = [];
 const grid = new Map<number, Obstacle[]>();
 const gkey = (x: number, z: number) => Math.floor((x + 64) / 4) * 64 + Math.floor((z + 64) / 4);
@@ -233,40 +251,134 @@ function clearObstacle(o: Obstacle, quiet = false) {
   setObs(o, 0);
   const patch = new THREE.Mesh(new THREE.CircleGeometry(o.r + 0.6, 7).rotateX(-Math.PI / 2), mat(0xa9c474));
   patch.position.set(o.x, 0.02, o.z); patch.rotation.y = o.id; patch.receiveShadow = true; scene.add(patch);
-  if (!quiet) { G.cleared++; sfx.pop(); puff(o.x, 0.6, o.z, o.rock ? 0x9aa3a8 : o.bush ? 0x7fbf4a : 0x6fae4a, o.bush ? 12 : 20, 4); }
+  if (o.spark) { scene.remove(o.spark); sparks.splice(sparks.indexOf(o.spark), 1); o.spark = undefined; }
+  if (!quiet) {
+    G.cleared++; G.today.cleared++; sfx.pop(); puff(o.x, 0.6, o.z, o.rock ? 0x9aa3a8 : o.bush ? 0x7fbf4a : 0x6fae4a, o.bush ? 12 : 20, 4);
+    addXP(o.rock ? XP.rock : o.bush ? XP.bush : XP.tree);
+    if (hidesFind(o) || G.sinceFind >= FIND_PITY - 1) { G.sinceFind = 0; giveFind(rollFind(o.rock ? 'rock' : o.bush ? 'bush' : 'tree'), o.x, o.z); }
+    else G.sinceFind++;
+  }
+}
+
+// ---------- finds ----------
+/** Whether an obstacle hides something: fixed per farm (its own hash, so the vegetation RNG is untouched). */
+const hidesFind = (o: Obstacle) => { const v = Math.sin(o.id * 91.7 + SEED * 0.0137) * 15731.7; return v - Math.floor(v) < FIND_CHANCE; };
+function rollFind(under: 'rock' | 'bush' | 'tree' | 'any', only?: Rarity): string {
+  const pick = () => {
+    const pool = FINDS.filter(f => (!f.under || f.under === under || under === 'any') && (!only || f.rarity === only));
+    let tot = 0; for (const f of pool) tot += RARITY_WEIGHT[f.rarity];
+    let r = R() * tot; for (const f of pool) { r -= RARITY_WEIGHT[f.rarity]; if (r <= 0) return f.id; }
+    return pool[0].id;
+  };
+  let id = pick();
+  if (G.journal.finds[id] && R() < 0.6) id = pick(); // lean towards things not found yet, so the journal fills
+  return id;
+}
+/** A find pops out of the ground, arcs to the farmer, then gets a reveal card (first time) or a toast. */
+const flyers: { m: THREE.Object3D; t: number; x: number; z: number }[] = [];
+function giveFind(id: string, x: number, z: number) {
+  const f = FINDS.find(f => f.id === id)!, first = !G.journal.finds[id];
+  G.journal.finds[id] = (G.journal.finds[id] || 0) + 1; G.stats.finds++; G.today.finds++;
+  bagAdd('find:' + id);
+  addXP(first ? XP.newFind : XP.find);
+  const m = sized(id, 0.55); m.position.set(x, 0.3, z); scene.add(m); flyers.push({ m, t: 0, x, z });
+  sfx.find(); ring(x, z, 2.2, 0xfff1a8);
+  if (first) { G.today.best = G.today.best || f.name; setTimeout(() => queueSheet(() => revealHtml(f.rarity, f.name, f.blurb + ' It\'s in your bag: place it from the build menu.', 'find:' + id, 'Add to journal')), 700); }
+  else toast(`Found another ${f.name.toLowerCase()}. It's in your bag.`, 2800, 'find:' + id);
+}
+function updateFlyers(dt: number) {
+  for (let i = flyers.length - 1; i >= 0; i--) {
+    const f = flyers[i]; f.t += dt / 0.9;
+    const k = Math.min(1, f.t), tx = farmer.x, tz = farmer.z;
+    f.m.position.set(lerp(f.x, tx, k * k), 0.3 + Math.sin(k * Math.PI) * 2.6 + k * 1.2, lerp(f.z, tz, k * k));
+    f.m.rotation.y += dt * 8; f.m.scale.setScalar(k < 0.8 ? 1 + Math.sin(k * 6) * 0.1 : (1 - k) * 5);
+    if (k >= 1) { scene.remove(f.m); flyers.splice(i, 1); puff(tx, 1.4, tz, 0xfff1a8, 6, 2); }
+  }
+}
+// Sniffing: the dog notices a hidden find near it and marks it with sparkles.
+const sparks: THREE.Group[] = [];
+let sniffT = 2, sniffedOnce = false;
+function sparkGroup() { const g = new THREE.Group(); for (let i = 0; i < 4; i++) { const s = sparkle(0.09 - i * 0.012); s.position.set(Math.cos(i * 1.7) * 0.35, i * 0.15, Math.sin(i * 1.7) * 0.35); g.add(s); } return g; }
+function updateSniff(dt: number) {
+  sniffT -= dt;
+  if (sniffT <= 0 && G.started) {
+    sniffT = 1.2;
+    let best: Obstacle | null = null, bd = 6.5;
+    nearObstacles(dog.x, dog.z, o => { if (!o.spark && hidesFind(o)) { const d = dist(o.x, o.z, dog.x, dog.z) - o.r; if (d < bd) { bd = d; best = o; } } });
+    if (best) {
+      const o = best as Obstacle, g = sparkGroup(); g.position.set(o.x, o.rock ? 0.9 : o.bush ? 1.3 : 0.7, o.z); scene.add(g); sparks.push(g); o.spark = g;
+      dogEmote.visible = true; dogEmoteT = 1.6; sfx.steady();
+      if (!sniffedOnce) { sniffedOnce = true; toast(`${DOG_NAME} has sniffed something out. Clear the sparkly ${o.rock ? 'rock' : o.bush ? 'bush' : 'tree'}.`, 4200, 'dog'); }
+    }
+  }
+  const t = performance.now() * 0.001;
+  for (const g of sparks) g.children.forEach((c, i) => { c.position.y = ((t * 0.6 + i * 0.25) % 1) * 0.9; c.rotation.y = t * 3 + i; c.scale.setScalar(Math.sin(((t * 0.6 + i * 0.25) % 1) * Math.PI) + 0.15); });
+  if (dogEmoteT > 0) { dogEmoteT -= dt; if (dogEmoteT <= 0) dogEmote.visible = false; dogEmote.position.y = 1.55 + Math.abs(Math.sin(t * 8)) * 0.12; }
 }
 
 // ---------- placed items ----------
-type Item = { t: string; x: number; z: number; r: number; mesh: THREE.Group; open: boolean; eggs: number; brood: number; grow: number; servings: number; extra?: any; pop?: number };
+// kinds: the colour of each egg waiting in a coop. bag: came from the bag, so removing it returns it there.
+// w, h: a coop's bays and storeys (or a hay stack's height). spent: eggs put into extensions, refunded on removal.
+type Item = { t: string; x: number; z: number; r: number; mesh: THREE.Group; open: boolean; eggs: number; brood: number; grow: number; servings: number; extra?: any; pop?: number; kinds: EggKind[]; bag?: boolean; anims?: Anim[]; w: number; h: number; spent: number };
 const items: Item[] = [];
 const coops = () => items.filter(i => i.t === 'coop');
 const segOf = (i: Item) => (i.r ? [i.x, i.z - 1, i.x, i.z + 1] : [i.x - 1, i.z, i.x + 1, i.z]);
-const door = (c: Item) => ({ x: c.x, z: c.z + 2.1 });
+const door = (c: Item) => ({ x: c.x, z: c.z + DEPTH / 2 + 1.15 });
+/** A coop's footprint as a rectangle (walls, nest box on +x, the ramp in front left walkable). */
+const coopRect = (c: { x: number; z: number; w: number }) => { const h = coopHalf(c.w); return { x0: c.x - h.x - 0.1, x1: c.x + h.x + 0.65, z0: c.z - h.z - 0.1, z1: c.z + h.z + 0.15 }; };
+const inRect = (x: number, z: number, r: { x0: number; x1: number; z0: number; z1: number }, pad = 0) => x > r.x0 - pad && x < r.x1 + pad && z > r.z0 - pad && z < r.z1 + pad;
 
-function buildMesh(t: string, r: number): { mesh: THREE.Group; extra?: any } {
+function buildMesh(t: string, r: number, w = 1, h = 1): { mesh: THREE.Group; extra?: any } {
   if (t === 'fence') { const m = makeFence(); m.rotation.y = r ? Math.PI / 2 : 0; return { mesh: m }; }
   if (t === 'gate') { const g = makeGateItem(); g.group.rotation.y = r ? Math.PI / 2 : 0; return { mesh: g.group, extra: { leaf: g.leaf } }; }
   if (t === 'coop') {
-    const m = makeCoop(), eggs: THREE.Mesh[] = [];
-    for (let i = 0; i < 6; i++) { const e = makeEgg(); e.position.set(-0.75 + i * 0.3, 0.14, 1.72 + (i % 2) * 0.2); e.visible = false; m.add(e); eggs.push(e); }
-    const nest = new THREE.Mesh(new THREE.BoxGeometry(2, 0.08, 0.7), mat(0xe0c060)); nest.position.set(0, 0.04, 1.8); nest.receiveShadow = true; m.add(nest);
-    return { mesh: m, extra: { eggs } };
+    const k = makeCoopKit(w, h), vane = k.vane?.getObjectByName('vane');
+    return { mesh: k.group, extra: { eggs: k.eggs, anims: vane ? [(tt: number) => { vane.rotation.y = Math.sin(tt * 0.31) * 0.9 + Math.sin(tt * 1.7) * 0.08; }] : undefined } };
   }
   if (t === 'patch') { const p = makePatch(); return { mesh: p.group, extra: p }; }
+  if (t === 'board') { const b = makeBoard(); return { mesh: b.group, extra: b }; }
+  const wrap = (o: THREE.Object3D, anims?: Anim[]) => { const g = new THREE.Group(); g.add(o); g.rotation.y = r * Math.PI / 2; o.traverse(m => { if ((m as THREE.Mesh).isMesh) { m.castShadow = true; m.receiveShadow = true; } }); return { mesh: g, extra: { anims } }; };
+  if (t.startsWith('find:')) return wrap(sized(t.slice(5), 0.6));
+  if (t === 'scarecrow') { const s = made.scarecrow(); s.obj.scale.setScalar(0.95); return wrap(s.obj, s.anims); }
+  if (t === 'nestbox') { const n = made.nest(); n.obj.scale.setScalar(1.1); return wrap(n.obj); }
+  if (t === 'haybale') return wrap(makeHayStack(h));
+  if (t === 'feeder') return wrap(makeFeeder());
+  if (t === 'dustbath') return wrap(makeDustBath());
+  if (t === 'sunflowers') return wrap(makeSunflowers());
+  if (t === 'birdbath') return wrap(makeBirdBath());
+  if (t === 'beehive') return wrap(makeBeehive());
+  if (t === 'pond') { const n = made.pond(); n.obj.scale.setScalar(1.25); return wrap(n.obj, n.anims); }
+  if (t === 'windmill') return wrap(sized('building_windmill_red', 4.2, 'y'));
+  if (t === 'tent') return wrap(sized('tent', 2.0));
+  if (t === 'market') return wrap(sized('building_market_red', 3.0));
+  if (t === 'fairy') { const f = made.fairy(); f.obj.scale.setScalar(1.5); return wrap(f.obj, f.anims); }
+  if (t === 'mushrooms') return wrap(makeMushrooms());
+  if (t === 'parcel') return wrap(makeParcel());
   const m = makeDecor(t); m.rotation.y = r * Math.PI / 2;
   return { mesh: m };
 }
 function addItem(t: string, x: number, z: number, r: number, state: Partial<Item> = {}) {
-  const b = buildMesh(t, r);
-  const it: Item = { t, x, z, r, mesh: b.mesh, extra: b.extra, open: false, eggs: 0, brood: 0, grow: -1, servings: 0, ...state };
+  const b = buildMesh(t, r, state.w || 1, state.h || 1);
+  const it: Item = { t, x, z, r, mesh: b.mesh, extra: b.extra, open: false, eggs: 0, brood: 0, grow: -1, servings: 0, kinds: [], w: 1, h: 1, spent: 0, ...state };
+  if (it.t === 'coop') { while (it.kinds.length < it.eggs) it.kinds.push('cream'); it.kinds.length = it.eggs; }
+  it.anims = b.extra?.anims;
   it.mesh.position.set(x, 0, z);
   scene.add(it.mesh); items.push(it); navDirty();
   if (state.eggs === undefined && G.started) it.pop = 0;
   refreshItem(it);
   return it;
 }
+/** Swaps an item's mesh after it grows (a coop extension, a taller hay stack), keeping its state. */
+function rebuildItem(it: Item) {
+  scene.remove(it.mesh);
+  const b = buildMesh(it.t, it.r, it.w, it.h);
+  it.mesh = b.mesh; it.extra = b.extra; it.anims = b.extra?.anims;
+  it.mesh.position.set(it.x, 0, it.z); scene.add(it.mesh); it.pop = 0;
+  navDirty(); refreshItem(it);
+}
 function refreshItem(it: Item) {
-  if (it.t === 'coop') it.extra.eggs.forEach((e: THREE.Mesh, i: number) => (e.visible = i < it.eggs));
+  if (it.t === 'coop') it.extra.eggs.forEach((e: THREE.Mesh, i: number) => { e.visible = i < it.eggs; if (e.visible) (e.material as THREE.MeshLambertMaterial).color.setHex(EGGS[it.kinds[i] || 'cream'].color); });
+  if (it.t === 'board') it.extra.papers.forEach((p: THREE.Mesh, i: number) => (p.visible = i < G.orders.length));
   if (it.t === 'patch') it.extra.set(it.grow, it.servings);
 }
 function snap(t: string, r: number, x: number, z: number) {
@@ -275,18 +387,27 @@ function snap(t: string, r: number, x: number, z: number) {
   if (t === 'coop' || t === 'patch') return { x: Math.round(x), z: Math.round(z) };
   return { x: Math.round(x * 2) / 2, z: Math.round(z * 2) / 2 };
 }
-function canPlace(t: string, r: number, x: number, z: number) {
+/** Whether t fits at (x,z). Coops are rectangles (w bays wide); everything else is a circle. `ignore` skips one item (the coop being extended). */
+function canPlace(t: string, r: number, x: number, z: number, w = 1, ignore: Item | null = null) {
   if (Math.hypot(x, z) > WORLD_R - 2) return false;
-  const d = DEFS[t], line = t === 'fence' || t === 'gate';
+  const d = DEFS[t], line = t === 'fence' || t === 'gate', isCoop = t === 'coop';
+  const me = isCoop ? coopRect({ x, z, w }) : null;
+  if (me && (Math.hypot(me.x0, z) > WORLD_R - 1.5 || Math.hypot(me.x1, z) > WORLD_R - 1.5)) return false;
   let ok = true;
-  nearObstacles(x, z, o => { if (dist(x, z, o.x, o.z) < o.r * 0.8 + (line ? 0.3 : d.rad)) ok = false; });
+  nearObstacles(x, z, o => { if (me ? inRect(o.x, o.z, me, o.r * 0.8) : dist(x, z, o.x, o.z) < o.r * 0.8 + (line ? 0.3 : d.rad)) ok = false; });
+  if (me) for (let ox = me.x0; ox <= me.x1 + 4; ox += 4) nearObstacles(ox, z, o => { if (inRect(o.x, o.z, me, o.r * 0.8)) ok = false; });
   for (const i of items) {
-    const il = i.t === 'fence' || i.t === 'gate';
-    if (line && il) { if (i.x === x && i.z === z && i.r === r) ok = false; }
-    else if (line || il) { const other = line ? i : null; const rad = other ? DEFS[other.t].rad : d.rad; if (dist(x, z, i.x, i.z) < rad * 0.75) ok = false; }
+    if (i === ignore) continue;
+    const il = i.t === 'fence' || i.t === 'gate', ir = i.t === 'coop' ? coopRect(i) : null;
+    if (me && ir) { if (me.x0 < ir.x1 + 0.3 && me.x1 > ir.x0 - 0.3 && me.z0 < ir.z1 + 1.4 && me.z1 + 1.4 > ir.z0) ok = false; }
+    else if (me) { if (inRect(i.x, i.z, me, il ? 0.2 : DEFS[i.t].rad * 0.85)) ok = false; }
+    else if (ir) { if (inRect(x, z, ir, line ? 0.2 : d.rad * 0.85) || (dist(x, z, door(i).x, door(i).z) < (line ? 0.9 : d.rad + 0.4))) ok = false; }
+    else if (line && il) { if (i.x === x && i.z === z && i.r === r) ok = false; }
+    else if (line || il) { const rad = line ? DEFS[i.t].rad : d.rad; if (dist(x, z, i.x, i.z) < rad * 0.75) ok = false; }
+    else if (t === 'patch' && i.t === 'patch') { if (dist(x, z, i.x, i.z) < 2) ok = false; } // patches may touch: that's a field
     else if (dist(x, z, i.x, i.z) < (d.rad + DEFS[i.t].rad) * 0.85) ok = false;
   }
-  if (t === 'coop' && dist(x, z + 2.1, farmer.x, farmer.z) < 0.6) ok = false;
+  if (isCoop && dist(x, z + DEPTH / 2 + 1.15, farmer.x, farmer.z) < 0.6) ok = false;
   return ok;
 }
 function removeItem(it: Item) {
@@ -308,7 +429,7 @@ function navBuild() {
   for (let j = 0; j < NAV_W; j++) for (let i = 0; i < NAV_W; i++) if (Math.hypot(i - NAV_N + 0.5, j - NAV_N + 0.5) > WORLD_R) B[j * NAV_W + i] = 1;
   for (const o of obstacles) if (o.alive) fill(o.x, o.z, (cx, cz) => dist(cx, cz, o.x, o.z) < o.r + 0.25, o.r + 1);
   for (const i of items) {
-    if (i.t === 'coop') fill(i.x, i.z, (cx, cz) => Math.abs(cx - i.x) < 1.8 && Math.abs(cz - i.z + 0.15) < 1.9, 3);
+    if (i.t === 'coop') { const rc = coopRect(i); fill(i.x, i.z, (cx, cz) => inRect(cx, cz, rc, 0.35), coopHalf(i.w).x + 2); }
     else if (DEFS[i.t].solid) fill(i.x, i.z, (cx, cz) => dist(cx, cz, i.x, i.z) < DEFS[i.t].rad * 0.8, 2);
     else if (i.t === 'fence' || (i.t === 'gate' && !i.open)) {
       if (i.r) for (const cz of [i.z - 1, i.z]) navV[(cz + NAV_N) * NAV_W + i.x + NAV_N] = 1;
@@ -374,8 +495,8 @@ function collide(p: Body, r: number, fences: boolean) {
   });
   for (const i of items) {
     if (i.t === 'coop') {
-      const hx = 1.4 + r, hz = 1.5 + r, dx = p.x - i.x, dz = p.z - (i.z - 0.15); // the cottage is about 2.8 by 3
-      if (Math.abs(dx) < hx && Math.abs(dz) < hz) { if (hx - Math.abs(dx) < hz - Math.abs(dz)) p.x = i.x + Math.sign(dx || 1) * hx; else p.z = i.z - 0.15 + Math.sign(dz || 1) * hz; }
+      const rc = coopRect(i), cx = (rc.x0 + rc.x1) / 2, cz = (rc.z0 + rc.z1) / 2, hx = (rc.x1 - rc.x0) / 2 + r, hz = (rc.z1 - rc.z0) / 2 + r, dx = p.x - cx, dz = p.z - cz;
+      if (Math.abs(dx) < hx && Math.abs(dz) < hz) { if (hx - Math.abs(dx) < hz - Math.abs(dz)) p.x = cx + Math.sign(dx || 1) * hx; else p.z = cz + Math.sign(dz || 1) * hz; }
     } else if (DEFS[i.t].solid) {
       const d = dist(p.x, p.z, i.x, i.z), min = DEFS[i.t].rad * 0.8 + r;
       if (d < min && d > 1e-5) { const k = (min - d) / d; p.x += (p.x - i.x) * k; p.z += (p.z - i.z) * k; }
@@ -388,7 +509,7 @@ function isOpen(x: number, z: number, margin: number) {
   if (Math.hypot(x, z) > WORLD_R - 2) return false;
   let ok = true;
   nearObstacles(x, z, o => { if (dist(x, z, o.x, o.z) < o.r + margin) ok = false; });
-  for (const i of items) if (i.t === 'coop' && Math.abs(x - i.x) < 2.2 && Math.abs(z - i.z) < 1.8) ok = false;
+  for (const i of items) if (i.t === 'coop' && inRect(x, z, coopRect(i), 0.6)) ok = false;
   return ok;
 }
 
@@ -415,21 +536,89 @@ const marker = new THREE.Mesh(new THREE.RingGeometry(0.28, 0.4, 20).rotateX(-Mat
 marker.visible = false; scene.add(marker);
 
 // ---------- state ----------
+type Order = { id: number; who: string; line: string; want: Partial<Record<EggKind, number>>; xp: number; gift: string };
+type Today = { eggs: number; laid: number; finds: number; xp: number; hearts: number; orders: number; cleared: number; best: string };
+const newToday = (): Today => ({ eggs: 0, laid: 0, finds: 0, xp: 0, hearts: 0, orders: 0, cleared: 0, best: '' });
 const G = {
   started: false, day: 1, clock: 0, eggs: 10, cleared: 0, goal: 0, sky: 0,
-  stats: { collected: 0, planted: 0, brought: 0, hatched: 0, bought: 0 },
+  stats: { collected: 0, planted: 0, brought: 0, hatched: 0, bought: 0, finds: 0, orders: 0, pets: 0 },
+  /** eggs in the basket by colour; G.eggs is always their sum */
+  basket: { cream: 10 } as Partial<Record<EggKind, number>>,
+  /** gifts and finds waiting to be placed, by build id */
+  bag: {} as Record<string, number>,
+  xp: 0, level: 1,
+  journal: { finds: {} as Record<string, number>, breeds: {} as Record<string, boolean>, eggs: {} as Record<string, number>, visitors: {} as Record<string, boolean> },
+  orders: [] as Order[], orderSeq: 0,
+  sinceFind: 0, weather: 'clear' as 'clear' | 'rain' | 'sunny', event: '' as string,
+  today: newToday(), summaryShown: false,
 };
+const DOG_NAME = 'Biscuit';
+// ---------- eggs, rosettes and the bag ----------
+const basketTotal = () => EGG_KINDS.reduce((s, k) => s + (G.basket[k] || 0), 0);
+function addEggs(kind: EggKind, n = 1) { G.basket[kind] = (G.basket[kind] || 0) + n; G.eggs = basketTotal(); }
+/** Spends n eggs, commonest colour first and golden last, so rare eggs are kept for orders. */
+function spendEggs(n: number) {
+  for (let i = 0; i < n; i++) {
+    const k = EGG_KINDS.filter(k => (G.basket[k] || 0) > 0).sort((a, b) => (a === 'golden' ? 1 : 0) - (b === 'golden' ? 1 : 0) || (G.basket[b] || 0) - (G.basket[a] || 0))[0];
+    if (!k) break; G.basket[k]!--;
+  }
+  G.eggs = basketTotal();
+}
+let levelQueue: number[] = [];
+function addXP(n: number) {
+  if (n <= 0) return;
+  G.xp += n; G.today.xp += n;
+  const l = levelFor(G.xp);
+  while (G.level < l) { G.level++; levelQueue.push(G.level); }
+}
+const bagAdd = (t: string, n = 1) => { G.bag[t] = (G.bag[t] || 0) + n; };
+const unlockedBreeds = () => BREED_IDS.filter(b => BREEDS[b].cost > 0 && BREEDS[b].level <= G.level);
 const phase = () => (G.clock < DAY ? 'day' : G.clock < DAY + DUSK ? 'dusk' : 'night');
 const keys = new Set<string>();
-function toast(msg: string, ms = 3200) {
-  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+/** A short message with an optional picture (an icon key, see iconFor). */
+function toast(msg: string, ms = 3200, ic = '') {
+  const t = $('toast'); $('toastT').textContent = msg; t.classList.add('show');
+  t.classList.toggle('noic', !ic); if (ic) ($('toastIc') as HTMLImageElement).src = iconFor(ic);
   clearTimeout((toast as any).h); (toast as any).h = setTimeout(() => t.classList.remove('show'), ms);
+}
+
+// ---------- icons: every picture in the UI is rendered from the game's models ----------
+function rosetteModel() {
+  const g = new THREE.Group();
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.1, 18), new THREE.MeshLambertMaterial({ color: 0xa98bd8 })); disc.rotation.x = Math.PI / 2; disc.position.y = 0.9; g.add(disc);
+  const mid = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.14, 16), new THREE.MeshLambertMaterial({ color: 0xf7c34f })); mid.rotation.x = Math.PI / 2; mid.position.set(0, 0.9, 0.03); g.add(mid);
+  for (const sx of [-1, 1]) { const tail = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.65, 0.05), new THREE.MeshLambertMaterial({ color: 0x7f62b3 })); tail.position.set(sx * 0.16, 0.35, -0.03); tail.rotation.z = sx * 0.25; g.add(tail); }
+  return g;
+}
+const henModel = (b: BreedId, chick = false) => makeChicken(BREEDS[b].look, chick).group;
+function iconFor(key: string, sil = false): string {
+  const [kind, arg] = key.includes(':') ? [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)] : [key, ''];
+  const mk: Record<string, () => THREE.Object3D> = {
+    egg: () => eggPiece(EGGS[(arg || 'cream') as EggKind].color, EGGS[(arg || 'cream') as EggKind].speckle, arg === 'golden'),
+    hen: () => henModel('leghorn'), breed: () => henModel(arg as BreedId), rooster: () => makeChicken(0xf1ece0, false, true).group, chick: () => henModel('leghorn', true),
+    dog: () => makeDog().group, farmer: () => { const c = SkeletonUtils.clone(kit.farmerGltf!.scene); c.scale.setScalar(0.8); return c; },
+    fox: () => made.fox().obj, hawk: () => makeHawk().group, snake: () => made.snake().obj, fairy: () => made.fairy().obj, mushroom: () => makeMushrooms(),
+    stray: () => henModel('orpington'), butterfly: () => made.butterfly().obj, parcel: () => makeParcel(),
+    lumber: () => sized('resource_lumber', 1), journal: () => sized('journal_open', 1), board: () => makeBoard().group, rosette: rosetteModel,
+    sack: () => sized('sack', 1), bucket: () => sized('bucket_water', 1), coop: () => makeCoopKit(1, 1).group, flower: () => sized('flax_flower_A', 1), heart: () => { const h = ball(0.4, 0xe2584b); return h; },
+    find: () => sized(arg, 1), item: () => { const m = buildMesh(arg, 0).mesh; const gl = m.getObjectByName('glow'); if (gl) gl.removeFromParent(); return m; },
+  };
+  const make = mk[kind] || mk.egg;
+  const elev = kind === 'journal' ? 40 : kind === 'item' && (arg === 'fence' || arg === 'gate') ? 25 : kind === 'egg' ? 10 : 18;
+  return icon(key, make, { sil, elev, angle: kind === 'board' || kind === 'coop' || kind === 'item' ? -0.4 : -0.55 });
+}
+function fillIcons(root: ParentNode = document) { root.querySelectorAll<HTMLImageElement>('img[data-icon]').forEach(img => { const k = img.dataset.icon!; if (img.dataset.done !== k) { img.src = iconFor(k); img.dataset.done = k; } }); }
+const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+function seeVisitor(id: string) {
+  if (G.journal.visitors[id]) return;
+  G.journal.visitors[id] = true;
+  const v = VISITORS.find(v => v.id === id); if (v) setTimeout(() => toast(`New in the journal: ${v.name}.`, 3200, id), 2600);
 }
 
 // ---------- farmer ----------
 const farmerModel = makeFarmer();
 scene.add(farmerModel.group);
-type Interact = { kind: 'coop' | 'patch' | 'gate' | 'obst' | 'hen'; ref: any; label: string; x: number; z: number; reach: number };
+type Interact = { kind: 'coop' | 'patch' | 'gate' | 'obst' | 'hen' | 'pet' | 'board' | 'pick'; ref: any; label: string; x: number; z: number; reach: number };
 const farmer = { x: 0, z: 0, vx: 0, vz: 0, face: 0, anim: 0, hop: 0, target: null as Body | null, pending: null as Interact | null, act: null as { o: Obstacle; t: number } | null };
 
 // ---------- dog ----------
@@ -446,7 +635,7 @@ function emoteTexture(kind: string) {
   const g = cv.getContext('2d')!;
   g.fillStyle = '#f6f1e4'; g.beginPath(); g.arc(32, 30, 26, 0, 6.3); g.fill(); g.beginPath(); g.moveTo(22, 50); g.lineTo(32, 63); g.lineTo(42, 50); g.fill();
   if (kind === 'hungry') { g.fillStyle = '#d9a23a'; for (const [x, y] of [[23, 26], [41, 26], [32, 38]]) { g.beginPath(); g.ellipse(x, y, 6, 9, 0.4, 0, 6.3); g.fill(); } }
-  else { g.fillStyle = kind === 'spooked' ? '#d8553f' : kind === 'eat' ? '#d8553f' : '#1f2a2e'; g.font = '800 40px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(kind === 'spooked' ? '!' : kind === 'lost' ? '?' : kind === 'eat' ? '\u2665' : 'z', 32, 32); }
+  else { g.fillStyle = kind === 'spooked' || kind === 'eat' || kind === 'love' || kind === 'sniff' ? '#d8553f' : '#3b2a1f'; g.font = `800 ${kind === 'love' ? 46 : 40}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(kind === 'spooked' || kind === 'sniff' ? '!' : kind === 'lost' ? '?' : kind === 'eat' || kind === 'love' ? '\u2665' : 'z', 32, 33); }
   return (emoteTex[kind] = new THREE.CanvasTexture(cv));
 }
 function makeEmote(parent: THREE.Object3D) {
@@ -454,6 +643,8 @@ function makeEmote(parent: THREE.Object3D) {
   s.position.y = 1.45; s.scale.setScalar(0.75); s.visible = false; parent.add(s);
   return s;
 }
+const dogEmote = makeEmote(dogModel.group); dogEmote.material.map = emoteTexture('sniff');
+let dogEmoteT = 0;
 
 // ---------- hens ----------
 type Hen = {
@@ -461,21 +652,26 @@ type Hen = {
   fear: number; panic: number; bold: number; wx: number; wz: number; idle: number; jit: number; jitT: number; face: number; anim: number;
   model: ReturnType<typeof makeChicken>; state: 'out' | 'housed'; coop: Item | null; fed: number; spooked: boolean; rough: boolean; laid: boolean;
   eatT: number; patch: Item | null; seekT: number; lost: boolean; emote: THREE.Sprite; emoteKind: string;
+  breed: BreedId; trait: TraitId; hearts: number; petted: boolean; loveT: number; doubled: boolean; egg: EggKind | ''; bathT: number;
 };
 const hens: Hen[] = [];
 function addHen(o: Partial<Hen> & { x: number; z: number }) {
   const chick = !!o.chick, rooster = !!o.rooster;
-  const color = chick ? 0xf2d35a : rooster ? 0x9c3a22 : o.color && o.color !== 0xf2d35a && o.color !== 0x9c3a22 ? o.color : HEN_COLORS[(R() * HEN_COLORS.length) | 0];
+  const breed: BreedId = o.breed || (o.color && o.color !== 0xf2d35a && o.color !== 0x9c3a22 ? breedOfColor(o.color) : (['leghorn', 'rir', 'orpington'] as BreedId[])[(R() * 3) | 0]);
+  const color = chick ? 0xf2d35a : rooster ? 0x9c3a22 : BREEDS[breed].look;
   const used = new Set(hens.map(h => h.name));
   const name = o.name || (rooster && !chick ? 'Rooster' : NAMES.filter(n => !used.has(n))[(R() * (NAMES.length - used.size)) | 0] || 'Hen ' + (hens.length + 1));
-  const model = makeChicken(color, chick, rooster && !chick);
+  const model = makeChicken(chick || rooster ? color : BREEDS[breed].look, chick, rooster && !chick);
+  if (chick) model.group.traverse(m => { const mm = m as THREE.Mesh; if (mm.isMesh && !mm.userData.tinted) { mm.material = (mm.material as THREE.MeshLambertMaterial).clone(); (mm.material as THREE.MeshLambertMaterial).color.lerp(new THREE.Color(BREEDS[breed].look), 0.35); mm.userData.tinted = true; } });
   scene.add(model.group);
   const h: Hen = {
     vx: 0, vz: 0, fear: 0, panic: 0, bold: R(), wx: o.x, wz: o.z, idle: R() * 3, jit: 0, jitT: 0, face: R() * 6.28, anim: R() * 10,
     state: 'out', coop: null, fed: 0.3, spooked: false, rough: false, laid: false, eatT: 0, patch: null, seekT: R() * 4, lost: false, emote: makeEmote(model.group), emoteKind: '', cock: chick && R() < 0.2,
-    ...o, name, color, chick, rooster, model,
+    trait: TRAIT_IDS[(R() * TRAIT_IDS.length) | 0], hearts: 0, petted: false, loveT: 0, doubled: false, egg: '', bathT: 0,
+    ...o, name, color, chick, rooster, model, breed,
   };
   hens.push(h);
+  if (!rooster && !chick) G.journal.breeds[breed] = true;
   return h;
 }
 function removeHen(h: Hen) { scene.remove(h.model.group); hens.splice(hens.indexOf(h), 1); }
@@ -483,7 +679,10 @@ const theRooster = () => hens.find(h => h.rooster && !h.chick) || null;
 const outHens = () => hens.filter(h => h.state === 'out');
 const coopCount = (c: Item) => hens.filter(h => h.coop === c).length;
 const birds = () => hens.length + coops().reduce((s, c) => s + c.brood, 0);
-const capacity = () => coops().length * COOP_CAP;
+/** Nest boxes within 5 of a coop each add two places, up to two boxes per coop. */
+const nestBoxes = (c: Item) => Math.min(2 * c.w, items.filter(i => i.t === 'nestbox' && inRect(i.x, i.z, coopRect(c), 2.6)).length);
+const capOf = (c: Item) => COOP_CAP * c.w * c.h + nestBoxes(c) * 2;
+const capacity = () => coops().reduce((s, c) => s + capOf(c), 0);
 function releaseHen(h: Hen, c: Item) {
   const d = door(c);
   Object.assign(h, { state: 'out', x: d.x + (R() - 0.5) * 1.5, z: d.z + R() * 0.8, vx: 0, vz: 0.8, wx: d.x + (R() - 0.5) * 6, wz: d.z + 2 + R() * 4, idle: 0, fear: 0, panic: 0 });
@@ -495,10 +694,13 @@ const hawkModel = makeHawk(); hawkModel.group.visible = false; scene.add(hawkMod
 const hawkShadow = new THREE.Mesh(new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x1a1a22, transparent: true, opacity: 0.25, depthWrite: false }));
 hawkShadow.visible = false; scene.add(hawkShadow);
 const hawk = { state: 'none' as 'none' | 'circle' | 'dive' | 'leave', t: 0, a: 0, x: 0, y: 12, z: 0, target: null as Hen | null, timer: 45 };
-const foxM = makeFox(), snakeM = makeSnake();
+// The rounded fox and coiled snake from pieces.ts (the library shows the same models).
+const foxM = made.fox(), snakeM = made.snake();
+foxM.obj.scale.setScalar(1.15); snakeM.obj.scale.setScalar(0.8);
+const foxGroup = new THREE.Group(), snakeGroup = new THREE.Group(); foxGroup.add(foxM.obj); snakeGroup.add(snakeM.obj);
 type Pred = { kind: 'fox' | 'snake'; state: 'none' | 'hunt' | 'flee'; x: number; z: number; t: number; timer: number; steal: number; anim: number; group: THREE.Group };
-const fox: Pred = { kind: 'fox', state: 'none', x: 0, z: 0, t: 0, timer: 6, steal: 0, anim: 0, group: foxM.group };
-const snake: Pred = { kind: 'snake', state: 'none', x: 0, z: 0, t: 0, timer: 50, steal: 0, anim: 0, group: snakeM.group };
+const fox: Pred = { kind: 'fox', state: 'none', x: 0, z: 0, t: 0, timer: 6, steal: 0, anim: 0, group: foxGroup };
+const snake: Pred = { kind: 'snake', state: 'none', x: 0, z: 0, t: 0, timer: 50, steal: 0, anim: 0, group: snakeGroup };
 for (const p of [fox, snake]) { p.group.visible = false; scene.add(p.group); }
 
 // ---------- interaction ----------
@@ -510,7 +712,10 @@ function findInteract(x: number, z: number, rad: number, click: boolean): Intera
     if (i.t === 'coop') { const d = door(i), lab = i.eggs ? `Collect ${i.eggs} egg${i.eggs > 1 ? 's' : ''}` : 'Look in the coop'; consider({ kind: 'coop', ref: i, label: lab, x: d.x, z: d.z - 0.3, reach: 1.9 }, click ? 1.6 : 1.0, -0.5); }
     else if (i.t === 'patch' && i.grow < 0) consider({ kind: 'patch', ref: i, label: 'Sow feed', x: i.x, z: i.z, reach: 2.1 }, 1.1);
     else if (i.t === 'gate') consider({ kind: 'gate', ref: i, label: i.open ? 'Close gate' : 'Open gate', x: i.x, z: i.z, reach: 2 }, 0.9, -0.3);
+    else if (i.t === 'board') consider({ kind: 'board', ref: i, label: G.orders.length ? `Orders (${G.orders.length})` : 'Noticeboard', x: i.x, z: i.z + 0.6, reach: 1.9 }, 0.9, -0.2);
+    else if (i.t === 'fairy' || i.t === 'mushrooms' || i.t === 'parcel') consider({ kind: 'pick', ref: i, label: i.t === 'fairy' ? 'Look inside the ring' : i.t === 'parcel' ? 'Open the parcel' : 'Pick mushrooms', x: i.x, z: i.z, reach: i.t === 'fairy' ? 2.2 : 1.5 }, i.t === 'fairy' ? 1.2 : 0.5, -0.4);
   }
+  if (!click && phase() !== 'night') for (const h of hens) if (h.state === 'out' && !h.petted && !h.chick) consider({ kind: 'pet', ref: h, label: `Pet ${h.name}`, x: h.x, z: h.z, reach: 1.4 }, 0.4, 0.1);
   nearObstacles(x, z, o => consider({ kind: 'obst', ref: o, label: o.rock ? 'Break rock' : o.bush ? 'Clear bush' : 'Chop tree', x: o.x, z: o.z, reach: o.r + 1.1 }, o.r, 0.3));
   if (click) for (const h of hens) if (h.state === 'out') consider({ kind: 'hen', ref: h, label: h.name, x: h.x, z: h.z, reach: 30 }, 0.5, -0.2);
   return best;
@@ -518,66 +723,214 @@ function findInteract(x: number, z: number, rad: number, click: boolean): Intera
 function doInteract(i: Interact) {
   if (i.kind === 'coop') {
     const c: Item = i.ref;
-    if (c.eggs) { G.eggs += c.eggs; G.stats.collected += c.eggs; toast(`Collected ${c.eggs} egg${c.eggs > 1 ? 's' : ''}.`); puff(c.x, 0.5, c.z + 1.6, 0xf6ead2, 6, 2); c.eggs = 0; sfx.home(); refreshItem(c); }
-    showPanel('coop', c);
+    if (c.eggs) {
+      const n = c.eggs, fresh = c.kinds.filter((k, i) => !G.journal.eggs[k] && c.kinds.indexOf(k) === i);
+      for (const k of c.kinds) { addEggs(k); G.journal.eggs[k] = (G.journal.eggs[k] || 0) + 1; }
+      G.stats.collected += n; G.today.eggs += n; addXP(n * XP.egg);
+      const rare = c.kinds.filter(k => k !== 'cream' && k !== 'brown');
+      toast(`Collected ${n} egg${n > 1 ? 's' : ''}${rare.length ? `, including ${rare.length > 1 ? rare.length + ' special ones' : 'a ' + EGGS[rare[0]].name.toLowerCase()}` : ''}.`, 3000, 'egg:' + (rare[0] || c.kinds[0] || 'cream'));
+      puff(c.x, 0.5, c.z + 1.6, 0xf6ead2, 6, 2); c.eggs = 0; c.kinds = []; sfx.home(); refreshItem(c);
+      for (const k of fresh) if (k !== 'cream' && k !== 'brown') queueSheet(() => revealHtml(k === 'golden' ? 'rare' : 'egg', EGGS[k].name, EGGS[k].blurb, 'egg:' + k, 'Into the basket'));
+      const special = fresh.filter(k => k !== 'cream' && k !== 'brown');
+      if (special.length) G.today.best = G.today.best || EGGS[special[special.length - 1]].name;
+    } else showPanel('coop', c);
   } else if (i.kind === 'patch') { i.ref.grow = 0; G.stats.planted++; refreshItem(i.ref); sfx.dig(); puff(i.x, 0.3, i.z, 0x8a6444, 6, 2); toast('Feed sown. It ripens in about a minute.'); }
   else if (i.kind === 'gate') { i.ref.open = !i.ref.open; navDirty(); sfx.dig(); }
   else if (i.kind === 'obst') farmer.act = { o: i.ref, t: 0 };
   else if (i.kind === 'hen') showPanel('hen', i.ref);
+  else if (i.kind === 'pet') pet(i.ref);
+  else if (i.kind === 'board') openOrders();
+  else if (i.kind === 'pick') pickUp(i.ref);
   queueSave();
+}
+/** Fairy rings, rain mushrooms and parcels: one-off things that turn up in the morning. */
+function pickUp(it: Item) {
+  removeItem(it); sfx.pop(); puff(it.x, 0.5, it.z, it.t === 'fairy' ? 0xfff1a8 : 0xe2584b, 12, 3);
+  if (it.t === 'fairy') { seeVisitor('fairy'); addXP(XP.fairy); giveFind(rollFind('any', R() < 0.5 ? 'rare' : 'uncommon'), it.x, it.z); }
+  else if (it.t === 'mushrooms') { seeVisitor('mushroom'); addXP(XP.mushroom); for (const h of hens) if (dist(h.x, h.z, it.x, it.z) < 6) h.fed = Math.min(1, h.fed + 0.25); toast('Mushrooms! The hens nearby gobble the crumbs.', 2800, 'mushroom'); }
+  else { const g = it.extra?.gift || GIFTS[(R() * GIFTS.length) | 0], who = it.extra?.who || 'a neighbour'; bagAdd(g); queueSheet(() => revealHtml('gift', `A ${DEFS[g].name.toLowerCase()}`, `Left on the doorstep by ${who}, with a note: "For the hens." It's in your bag.`, 'item:' + g, 'Thank you')); }
+}
+/** Petting: once per hen per day, one heart (two, sometimes, for a Sunny hen), up to five. */
+function pet(h: Hen) {
+  if (h.petted) return toast(`${h.name} has had her fuss for today.`, 2400, 'breed:' + h.breed);
+  h.petted = true; h.loveT = 1.6; G.stats.pets++; G.today.hearts++;
+  const before = h.hearts;
+  h.hearts = Math.min(5, h.hearts + (h.trait === 'sunny' && R() < 0.35 ? 2 : 1));
+  addXP(XP.heart);
+  puff(h.x, 0.9, h.z, 0xf2a0b0, 6, 1.6); sfx.heart();
+  h.face = Math.atan2(farmer.x - h.x, farmer.z - h.z);
+  if (h.hearts > before && h.hearts === 5) toast(`${h.name} adores you. Five hearts: she might lay a golden egg.`, 4200, 'egg:golden');
+  else if (h.hearts > before && h.hearts === 3) toast(`${h.name} is fond of you now. She'll lay doubles more often.`, 3600, 'breed:' + h.breed);
+  else toast(`${h.name} ${['clucks happily', 'fluffs up', 'leans in', 'does a little hop', 'closes her eyes'][(R() * 5) | 0]}. ${'\u2665'.repeat(h.hearts)}`, 2400, 'breed:' + h.breed);
+  if (panelFor && panelFor.ref === h) renderPanel(true);
 }
 function showPanel(kind: string, ref: any) { panelFor = { kind, ref }; renderPanel(); $('panel').hidden = false; }
 function hidePanel() { panelFor = null; $('panel').hidden = true; }
 let panelHtml = '';
-function renderPanel() {
+const heartsHtml = (n: number) => `<span class="hearts" aria-label="${n} of 5 hearts">${'\u2665'.repeat(n)}<i>${'\u2665'.repeat(5 - n)}</i></span>`;
+const meter = (k: number, color = 'var(--leaf)') => `<div class="meter"><i style="width:${Math.round(clamp(k, 0, 1) * 100)}%;background:${color}"></i></div>`;
+function renderPanel(force = false) {
   if (!panelFor) return;
   let html = '';
   if (panelFor.kind === 'hen') {
     const h: Hen = panelFor.ref;
     if (!hens.includes(h)) return hidePanel();
-    const kind = h.chick ? 'Chick' : h.rooster ? 'Rooster' : 'Hen';
-    const rows = [
-      h.fed >= 0.6 ? ['ok', 'Well fed'] : ['no', h.fed > 0.3 ? 'Peckish' : 'Hungry'],
-      h.rough ? ['no', 'Slept outside last night'] : ['ok', 'Slept in the coop'],
-      h.spooked ? ['no', 'Spooked today'] : ['ok', 'Calm'],
-    ];
-    const lay = h.chick ? 'Grows up tomorrow morning.' : h.rooster ? 'Keeps the hens together and lets eggs hatch.' : h.laid ? 'Laid an egg this morning.' : 'No egg this morning.';
-    html = `<h2>${h.name}</h2><p class="sub">${kind}</p><ul class="mood">${rows.map(r => `<li class="${r[0]}">${r[1]}</li>`).join('')}</ul><p class="sub">${lay}</p>`;
+    const kind = h.chick ? 'Chick' : h.rooster ? 'Rooster' : BREEDS[h.breed].name;
+    const lay = h.chick ? 'Grows up tomorrow morning.' : h.rooster ? 'Keeps the hens together and lets eggs hatch.' : h.laid ? `Laid ${h.doubled ? 'two eggs' : 'an egg'} this morning.` : 'No egg this morning.';
+    const portrait = h.chick ? 'chick' : h.rooster ? 'rooster' : 'breed:' + h.breed;
+    html = `<div class="hen"><div class="portrait"><img data-icon="${portrait}" alt=""></div><div><h2>${esc(h.name)}</h2><span class="tag">${kind}</span>${h.chick ? '' : `<span class="tag plum" title="${TRAITS[h.trait].blurb}">${TRAITS[h.trait].name}</span>`}<div>${h.chick ? '' : heartsHtml(h.hearts)}</div></div></div>
+      <div class="needs">
+        <div class="need"><img data-icon="sack" alt="Fed">${meter(h.fed / 0.6)}<span>${h.fed >= 0.6 ? 'Fed' : h.fed > 0.3 ? 'Peckish' : 'Hungry'}</span></div>
+        <div class="need"><img data-icon="coop" alt="Slept">${meter(h.rough ? 0.15 : 1, 'var(--wheat)')}<span>${h.rough ? 'Slept out' : 'Slept in'}</span></div>
+        <div class="need"><img data-icon="flower" alt="Calm">${meter(h.spooked ? 0.15 : 1, 'var(--sky)')}<span>${h.spooked ? 'Spooked' : 'Calm'}</span></div>
+      </div>
+      <p class="sub">${lay} ${h.chick || h.rooster ? '' : `Lays ${EGGS[BREEDS[h.breed].egg].name.toLowerCase()}s. ${TRAITS[h.trait].blurb}`}</p>
+      ${h.chick ? '' : `<div class="btns"><button type="button" class="btn ${h.petted ? '' : 'leaf'}" data-p="pet" ${h.petted || phase() === 'night' ? 'disabled' : ''}>${h.petted ? 'Petted today' : 'Pet her'}</button></div>`}`;
   } else {
     const c: Item = panelFor.ref;
     if (!items.includes(c)) return hidePanel();
     const n = birds(), roo = theRooster();
-    const why = !roo ? 'Needs a rooster' : n >= capacity() ? 'The coops are full. Build another.' : G.eggs < 1 ? 'No eggs in the basket' : '';
-    html = `<h2>Coop</h2><p class="sub">${n} birds on the farm, room for ${capacity()}${c.brood ? `, ${c.brood} egg${c.brood > 1 ? 's' : ''} hatching` : ''}</p>
+    const why = !roo ? 'Needs a rooster' : n >= capacity() ? 'The coops are full. Build another, or a nest box.' : G.eggs < 1 ? 'No eggs in the basket' : '';
+    const boxes = nestBoxes(c);
+    html = `<h2>Coop</h2><p class="sub">Home for ${capOf(c)}${boxes ? ` (${boxes} nest box${boxes > 1 ? 'es' : ''})` : ''}. ${n} birds on the farm, room for ${capacity()}${c.brood ? `. ${c.brood} egg${c.brood > 1 ? 's' : ''} hatching` : ''}.</p>
       <p>A hen lays each morning if she was fed, slept inside and stayed calm.</p>
-      <button type="button" data-p="hatch" ${why ? 'disabled' : ''}>Leave an egg to hatch</button><p class="sub">${why || 'Uses 1 egg from the basket. The chick arrives at dawn.'}</p>`;
+      <div class="btns"><button type="button" class="btn wheat" data-p="hatch" ${why ? 'disabled' : ''}><img data-icon="chick" alt="">Leave an egg to hatch</button></div><p class="sub">${why || 'Uses 1 egg. The chick takes after one of the hens, and arrives at dawn.'}</p>`;
   }
-  if (html !== panelHtml) { panelHtml = html; $('panelBody').innerHTML = html; }
+  if (html !== panelHtml || force) { panelHtml = html; $('panelBody').innerHTML = html; fillIcons($('panelBody')); }
 }
 $('panelBody').addEventListener('click', e => {
   const b = (e.target as HTMLElement).closest<HTMLElement>('[data-p]');
-  if (!b || !panelFor || panelFor.kind !== 'coop') return;
+  if (!b || !panelFor) return;
+  if (b.dataset.p === 'pet') { pet(panelFor.ref); return; }
   const c: Item = panelFor.ref;
-  if (theRooster() && birds() < capacity() && G.eggs >= 1) { G.eggs--; c.brood++; sfx.buy(); queueSave(); }
+  if (theRooster() && birds() < capacity() && G.eggs >= 1) { spendEggs(1); c.brood++; sfx.buy(); queueSave(); renderPanel(true); }
 });
 $('panelClose').addEventListener('click', hidePanel);
 
+// ---------- sheets: reveal cards, journal, orders, level ups, the day's end ----------
+// While a sheet is open the farm holds still. Several can queue (a find, then a level up).
+const sheetQ: (() => string)[] = [];
+let sheetOpen = false, sheetKind = '';
+function queueSheet(make: () => string, kind = 'card') { sheetQ.push(() => { sheetKind = kind; return make(); }); if (!sheetOpen) nextSheet(); }
+function nextSheet() {
+  const make = sheetQ.shift();
+  if (!make) { closeSheet(); return; }
+  sheetOpen = true; hidePanel();
+  const el = $('sheet'); el.innerHTML = make(); el.hidden = false; fillIcons(el);
+  (el.querySelector<HTMLElement>('[data-s="ok"], .btn') || el).focus?.();
+}
+function closeSheet() { sheetOpen = false; sheetKind = ''; $('sheet').hidden = true; $('sheet').innerHTML = ''; }
+const RARITY_TEXT: Record<string, string> = { common: 'Common find', uncommon: 'Uncommon find', rare: 'Rare find', egg: 'New egg', breed: 'New breed', gift: 'A gift', level: 'Level up' };
+function revealHtml(rarity: string, title: string, text: string, ic: string, ok = 'Lovely') {
+  return `<div class="card reveal"><div class="rays"></div><span class="rarity ${rarity}">${RARITY_TEXT[rarity] || rarity}</span><img class="big" data-icon="${ic}" alt=""><h2>${esc(title)}</h2><p>${esc(text)}</p><div class="btns"><button type="button" class="btn leaf" data-s="ok">${ok}</button></div></div>`;
+}
+function levelHtml(l: number) {
+  const u = UNLOCKS[l] || {};
+  const rows = [...(u.items || []).map(t => `<div class="unlock"><img data-icon="item:${t}" alt=""><div><b>${DEFS[t].name}</b><div class="sub">Now in the build menu, ${DEFS[t].cost} eggs.</div></div></div>`),
+    ...(u.breeds || []).map(b => `<div class="unlock"><img data-icon="breed:${b}" alt=""><div><b>${BREEDS[b].name} hens</b><div class="sub">${BREEDS[b].blurb}</div></div></div>`)].join('');
+  return `<div class="card reveal"><div class="rays"></div><span class="rarity">Level up</span><img class="big" data-icon="rosette" alt=""><h2>Henstead is level ${l}</h2><p>${esc(u.note || 'The farm is growing. Every rosette counts.')}</p><div style="width:100%;text-align:left">${rows}</div><div class="btns"><button type="button" class="btn leaf" data-s="ok">Wonderful</button></div></div>`;
+}
+$('sheet').addEventListener('click', e => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>('[data-s]');
+  if (!b) { if (e.target === $('sheet') && sheetKind !== 'summary') nextSheet(); return; }
+  const k = b.dataset.s!;
+  if (k === 'ok' || k === 'close') nextSheet();
+  else if (k === 'sleep') { nextSheet(); G.clock = CYCLE - 0.01; }
+  else if (k.startsWith('tab:')) { journalTab = k.slice(4); journalSel = ''; refreshSheet(journalHtml); }
+  else if (k.startsWith('sel:')) { journalSel = k.slice(4); refreshSheet(journalHtml); }
+  else if (k.startsWith('give:')) { fillOrder(+k.slice(5)); refreshSheet(ordersHtml); }
+  else if (k === 'build') { nextSheet(); toggleBuild(true); }
+});
+function refreshSheet(make: () => string) { const el = $('sheet'); el.innerHTML = make(); fillIcons(el); el.querySelector('.card')?.setAttribute('style', 'animation:none'); }
+
+// Field journal
+let journalTab = 'finds', journalSel = '';
+function openJournal() { if (sheetOpen) return nextSheet(); queueSheet(journalHtml, 'journal'); }
+function journalHtml() {
+  const J = G.journal;
+  type E = { key: string; name: string; have: boolean; ic: string; blurb: string; count?: number };
+  const lists: Record<string, E[]> = {
+    finds: FINDS.map(f => ({ key: f.id, name: f.name, have: !!J.finds[f.id], ic: 'find:' + f.id, blurb: f.blurb + ` (${f.rarity})`, count: J.finds[f.id] })),
+    hens: BREED_IDS.map(b => ({ key: b, name: BREEDS[b].name, have: !!J.breeds[b], ic: 'breed:' + b, blurb: `${BREEDS[b].blurb} Lays ${EGGS[BREEDS[b].egg].name.toLowerCase()}s.${BREEDS[b].cost ? ` Unlocks at level ${BREEDS[b].level}.` : ''}` })),
+    eggs: EGG_KINDS.map(k => ({ key: k, name: EGGS[k].name, have: !!J.eggs[k], ic: 'egg:' + k, blurb: EGGS[k].blurb, count: J.eggs[k] })),
+    visitors: VISITORS.map(v => ({ key: v.id, name: v.name, have: !!J.visitors[v.id], ic: v.id, blurb: v.blurb })),
+  };
+  const all = Object.values(lists).flat(), got = all.filter(e => e.have).length;
+  const list = lists[journalTab], sel = list.find(e => e.key === journalSel && e.have);
+  const tabs = [['finds', 'Finds'], ['hens', 'Breeds'], ['eggs', 'Eggs'], ['visitors', 'Visitors']].map(([k, n]) => `<button type="button" data-s="tab:${k}" class="${journalTab === k ? 'on' : ''}">${n} ${lists[k].filter(e => e.have).length}/${lists[k].length}</button>`).join('');
+  const detail = sel ? `<div class="detail"><img data-icon="${sel.ic}" alt=""><div><h2 style="font-size:22px">${esc(sel.name)}</h2><p class="sub" style="margin:4px 0 0">${esc(sel.blurb)}${sel.count ? ` You've found ${sel.count}.` : ''}</p></div></div>` : '';
+  const pages = list.map((e, i) => e.have ? `<button type="button" class="entry" data-s="sel:${e.key}"><img data-icon="${e.ic}" alt=""><span class="no">No. ${String(i + 1).padStart(2, '0')}</span>${esc(e.name)}</button>` : `<div class="entry unknown"><img src="${iconFor(e.ic, true)}" alt=""><span class="no">No. ${String(i + 1).padStart(2, '0')}</span>???</div>`).join('');
+  return `<div class="card wide journal"><div class="rings">${'<i></i>'.repeat(8)}</div><button class="x" type="button" data-s="close" aria-label="Close">✕</button><h2>Field journal</h2><p class="sub" style="margin:2px 0 0">${got} of ${all.length} pages filled. Silhouettes are things still out there.</p><div class="tabs">${tabs}</div>${detail}<div class="pages">${pages}</div></div>`;
+}
+
+// Orders on the noticeboard
+const orderSlots = () => (G.level >= 5 ? 3 : 2);
+function layableKinds(): EggKind[] {
+  const ks = new Set<EggKind>(['cream']);
+  for (const h of hens) if (!h.rooster && !h.chick) ks.add(BREEDS[h.breed].egg);
+  return [...ks];
+}
+function makeOrder(): Order {
+  const kinds = layableKinds(), who = NEIGHBOURS[(R() * NEIGHBOURS.length) | 0];
+  const want: Partial<Record<EggKind, number>> = {};
+  const nk = kinds.length > 1 && R() < 0.5 ? 2 : 1, total = 2 + ((R() * (2 + Math.min(4, G.level))) | 0);
+  const pick = [...kinds].sort(() => R() - 0.5).slice(0, nk);
+  // rarer colours are asked for in smaller numbers
+  pick.forEach((k, i) => { want[k] = Math.max(1, Math.round((total / nk) * (k === 'cream' || k === 'brown' ? 1 : 0.6))) + (i === 0 && nk === 1 ? 0 : 0); });
+  if (hens.some(h => h.hearts >= 5) && R() < 0.15) want.golden = 1;
+  let n = 0, xp = 0; for (const [k, c] of Object.entries(want)) { n += c!; xp += c! * (k === 'golden' ? 30 : k === 'cream' || k === 'brown' ? XP.orderEgg : XP.orderEgg + 3); }
+  return { id: ++G.orderSeq, who: who.name, line: who.line, want, xp, gift: GIFTS[(R() * GIFTS.length) | 0] };
+}
+const canFill = (o: Order) => Object.entries(o.want).every(([k, n]) => (G.basket[k as EggKind] || 0) >= n!);
+function fillOrder(id: number) {
+  const o = G.orders.find(o => o.id === id); if (!o || !canFill(o)) return;
+  for (const [k, n] of Object.entries(o.want)) G.basket[k as EggKind]! -= n!;
+  G.eggs = basketTotal();
+  G.orders.splice(G.orders.indexOf(o), 1); G.stats.orders++; G.today.orders++;
+  addXP(o.xp); bagAdd(o.gift);
+  const extra = items.some(i => i.t === 'market') ? GIFTS[(R() * GIFTS.length) | 0] : '';
+  if (extra) bagAdd(extra);
+  sfx.win(); puff(farmer.x, 1.2, farmer.z, 0xa98bd8, 12, 3);
+  toast(`${o.who} is delighted. +${o.xp} rosettes and a ${DEFS[o.gift].name.toLowerCase()}${extra ? ` and a ${DEFS[extra].name.toLowerCase()}` : ''} for your bag.`, 4200, 'item:' + o.gift);
+  for (const b of items) if (b.t === 'board') refreshItem(b);
+  queueSave();
+}
+function openOrders() { if (sheetOpen && sheetKind === 'orders') return nextSheet(); hidePanel(); queueSheet(ordersHtml, 'orders'); }
+function ordersHtml() {
+  const rows = G.orders.map((o, i) => {
+    const want = Object.entries(o.want).map(([k, n]) => `<span class="${(G.basket[k as EggKind] || 0) >= n! ? '' : 'short'}"><img data-icon="egg:${k}" alt="">${n}<span class="sub" style="font-size:11px">&nbsp;${(G.basket[k as EggKind] || 0)} in basket</span></span>`).join('');
+    return `<div class="order" style="--rot:${[-0.8, 0.6, -0.4][i % 3]}deg"><div><b>${esc(o.who)}</b><span class="sub">wants eggs ${esc(o.line)}.</span><div class="want">${want}</div><span class="pay">Pays ${o.xp} rosettes and a ${DEFS[o.gift].name.toLowerCase()}</span></div><button type="button" class="btn ${canFill(o) ? 'leaf' : ''}" data-s="give:${o.id}" ${canFill(o) ? '' : 'disabled'}>Give</button></div>`;
+  }).join('') || `<p class="sub">No orders pinned up just now. A new one goes up every morning.</p>`;
+  return `<div class="card wide"><button class="x" type="button" data-s="close" aria-label="Close">✕</button><h2>Noticeboard</h2><p class="sub" style="margin:2px 0 12px">Neighbours pin a new order every morning, up to ${orderSlots()}. Orders never run out of time.</p><div class="orders">${rows}</div></div>`;
+}
+
+// The day's end: the ending of each day, on purpose.
+function summaryHtml() {
+  const T = G.today, l = G.level, a = xpFor(l), b = xpFor(l + 1), k = clamp((G.xp - a) / (b - a), 0, 1);
+  const stat = (ic: string, n: number | string, label: string) => `<div class="stat"><img data-icon="${ic}" alt=""><div><b>${n}</b><span>${label}</span></div></div>`;
+  const lines = [T.best ? `Best moment: finding the ${T.best.toLowerCase()}.` : '', T.hearts >= hens.filter(h => !h.chick).length && T.hearts > 0 ? 'Every hen got her fuss today.' : ''].filter(Boolean).join(' ');
+  return `<div class="card night"><h2>Day ${G.day} at Henstead</h2><p class="sub" style="margin:2px 0 0">The hens are tucked in. ${esc(lines)}</p>
+    <div class="stats">${stat('egg', T.eggs, 'eggs collected')}${stat('heart', T.hearts, 'hens petted')}${stat('find:Gold_Nugget_Small', T.finds, 'things found')}${stat('board', T.orders, 'orders filled')}${stat('lumber', T.cleared, 'cleared')}${stat('rosette', '+' + T.xp, 'rosettes')}</div>
+    <div class="sub">Level ${l}: ${G.xp - a} of ${b - a} rosettes to level ${l + 1}</div><div class="lvlbar"><i style="width:${Math.round(k * 100)}%"></i></div>
+    <div class="btns" style="margin-top:10px"><button type="button" class="btn wheat" data-s="sleep">Sleep till morning</button><button type="button" class="btn" data-s="ok">Stay up a while</button></div></div>`;
+}
+
 // ---------- build mode ----------
-const build = { open: false, sel: null as string | null, rot: 0, ghost: null as THREE.Group | null, x: 0, z: 0, ok: false, has: false };
+// bag: the selected item comes free from the bag (a gift or a find) instead of costing eggs.
+const build = { open: false, sel: null as string | null, rot: 0, ghost: null as THREE.Group | null, x: 0, z: 0, ok: false, has: false, bag: false };
+const costOf = (t: string) => (build.bag ? 0 : DEFS[t].cost);
 const ghostOk = new THREE.MeshBasicMaterial({ color: 0xbfe89a, transparent: true, opacity: 0.6, depthWrite: false });
 const ghostBad = new THREE.MeshBasicMaterial({ color: 0xe87a6a, transparent: true, opacity: 0.6, depthWrite: false });
 function setGhost() {
   if (build.ghost) scene.remove(build.ghost);
   build.ghost = null;
   if (!build.sel || build.sel === 'remove') return;
-  build.ghost = buildMesh(build.sel, build.rot).mesh;
-  build.ghost.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.material = ghostOk; m.castShadow = false; } });
-  build.ghost.visible = false;
-  scene.add(build.ghost);
+  ghostKey = ''; // updateGhost builds the right one (a coop may preview as an extension)
 }
-function selectBuild(sel: string | null) {
+function selectBuild(sel: string | null, fromBag = false) {
   if (sel && sel !== 'remove' && !DEFS[sel]) return;
-  build.sel = build.sel === sel ? null : sel; build.has = false;
+  if (sel && DEFS[sel] && !fromBag && (DEFS[sel].bagOnly || (DEFS[sel].level || 1) > G.level)) return;
+  build.sel = build.sel === sel && build.bag === fromBag ? null : sel; build.has = false; build.bag = !!build.sel && fromBag;
   if (build.sel && build.sel !== 'remove' && touchMode) { build.x = camTarget.x; build.z = camTarget.z + 1; build.has = true; }
   if (!DEFS[build.sel || ''] ) build.rot = 0;
   setGhost(); renderPalette();
@@ -593,30 +946,143 @@ let paletteHtml = '';
 function renderPalette() {
   if (!build.open) return;
   const full = birds() >= capacity(), gl = GOALS[G.goal], want = gl && gl.pal && !build.sel ? gl.pal() : '';
-  const b = (key: string, name: string, cost: number, dis: boolean, note = '') =>
-    `<button type="button" data-b="${key}" class="${build.sel === key ? 'on' : want === key ? 'pulse' : ''}" ${dis ? 'disabled' : ''} title="${note}">${name}<small>${cost ? cost + (cost > 1 ? ' eggs' : ' egg') : note || 'Free'}</small></button>`;
-  const html = Object.entries(DEFS).map(([k, d]) => b(k, d.name, d.cost, G.eggs < d.cost)).join('')
-    + `<span class="sep"></span>` + b('hen', 'Hen', HEN_COST, G.eggs < HEN_COST || full, full ? 'Coops full' : '')
-    + b('rooster', 'Rooster', ROO_COST, G.eggs < ROO_COST || full || !rooAllowed(), !rooAllowed() ? 'One per 8 hens' : full ? 'Coops full' : '')
-    + `<span class="sep"></span>` + b('rotate', 'Rotate', 0, false, 'R') + b('remove', 'Remove', 0, false, 'Refunds cost');
-  if (html !== paletteHtml) { paletteHtml = html; $('palette').innerHTML = html; }
+  const egg = `<img data-icon="egg" alt="eggs">`;
+  const b = (key: string, ic: string, name: string, price: string, dis: boolean, cls = '', extra = '') =>
+    `<button type="button" class="item ${cls} ${want === key && !dis ? 'pulse' : ''}" data-b="${key}" ${dis ? 'disabled' : ''}><img data-icon="${ic}" alt="">${name}<span class="price">${price}</span>${extra}</button>`;
+  let html = '';
+  const bag = Object.entries(G.bag).filter(([, n]) => n > 0);
+  if (bag.length) html += `<span class="lbl">Bag</span>` + bag.map(([k, n]) => b('bag:' + k, k.startsWith('find:') ? 'find:' + k.slice(5) : 'item:' + k, DEFS[k].name, 'Free', false, build.sel === k && build.bag ? 'on' : '', `<span class="count">${n}</span>`)).join('') + `<span class="sep"></span>`;
+  html += `<span class="lbl">Build</span>` + Object.entries(DEFS).filter(([, d]) => !d.bagOnly && !d.fixed).map(([k, d]) => {
+    const locked = (d.level || 1) > G.level;
+    return b(k, 'item:' + k, d.name, locked ? `Level ${d.level}` : d.cost ? `${egg}${d.cost}` : 'Free', locked || G.eggs < d.cost, (locked ? 'locked ' : '') + (build.sel === k && !build.bag ? 'on' : ''));
+  }).join('');
+  html += `<span class="sep"></span><span class="lbl">Birds</span>` + BREED_IDS.filter(id => BREEDS[id].cost).map(id => {
+    const br = BREEDS[id], locked = br.level > G.level;
+    return b('hen:' + id, 'breed:' + id, br.name.replace('Rhode Island Red', 'R.I. Red').replace('Buff ', ''), locked ? `Level ${br.level}` : full ? 'Coops full' : `${egg}${br.cost}`, locked || full || G.eggs < br.cost, locked ? 'locked' : '');
+  }).join('') + b('rooster', 'rooster', 'Rooster', !rooAllowed() ? 'One per 8' : full ? 'Coops full' : `${egg}${ROO_COST}`, G.eggs < ROO_COST || full || !rooAllowed());
+  html += `<span class="sep"></span>` + b('rotate', 'item:fence', 'Rotate', 'R', false) + b('remove', 'lumber', 'Remove', 'Refunds', false, build.sel === 'remove' ? 'on' : '');
+  if (html !== paletteHtml) { paletteHtml = html; $('palette').innerHTML = html; fillIcons($('palette')); }
 }
 $('palette').addEventListener('click', e => {
   const k = (e.target as HTMLElement).closest<HTMLElement>('[data-b]')?.dataset.b;
   if (!k) return;
   initAudio();
   if (k === 'rotate') { build.rot = (build.rot + 1) % 2; setGhost(); }
-  else if (k === 'hen' || k === 'rooster') buyBird(k === 'rooster');
+  else if (k.startsWith('hen:')) buyBird(false, k.slice(4) as BreedId);
+  else if (k === 'rooster') buyBird(true);
+  else if (k.startsWith('bag:')) selectBuild(k.slice(4), true);
   else selectBuild(k);
 });
-function buyBird(rooster: boolean) {
-  const cost = rooster ? ROO_COST : HEN_COST, c = coops()[0];
-  if (G.eggs < cost || !c || birds() >= capacity() || (rooster && !rooAllowed())) return;
-  G.eggs -= cost; G.stats.bought++;
-  const d = door(c), h = addHen({ x: d.x + (R() - 0.5) * 2, z: d.z + 1 + R(), rooster, fed: 0.6 });
+function buyBird(rooster: boolean, breed: BreedId = 'leghorn') {
+  const cost = rooster ? ROO_COST : BREEDS[breed].cost, c = coops()[0];
+  if (G.eggs < cost || !c || birds() >= capacity() || (rooster && !rooAllowed()) || (!rooster && BREEDS[breed].level > G.level)) return;
+  spendEggs(cost); G.stats.bought++;
+  const d = door(c), isNew = !rooster && !G.journal.breeds[breed], h = addHen({ x: d.x + (R() - 0.5) * 2, z: d.z + 1 + R(), rooster, fed: 0.6, breed });
   puff(h.x, 0.6, h.z, 0xfff3c4, 10, 3); sfx.buy(); if (rooster) sfx.crow();
-  toast(rooster ? 'A rooster joins the flock. Eggs can hatch now.' : `${h.name} joins the flock.`);
+  toast(rooster ? 'A rooster joins the flock. Eggs can hatch now.' : `${h.name} the ${BREEDS[breed].name} joins the flock. She's ${TRAITS[h.trait].name.toLowerCase()}.`, 3600, rooster ? 'rooster' : 'breed:' + breed);
+  if (isNew && breed !== 'leghorn' && breed !== 'rir' && breed !== 'orpington') queueSheet(() => revealHtml('breed', BREEDS[breed].name, BREEDS[breed].blurb + ` ${h.name} lays ${EGGS[BREEDS[breed].egg].name.toLowerCase()}s.`, 'breed:' + breed, 'Welcome'));
   queueSave();
+}
+// ---------- smart placement: extensions, stacking and what's nearby ----------
+const EXT = { side: 8, up: 10, upLevel: 4, maxW: 3, maxH: 2 };
+type Plan = { mode: 'new' | 'side' | 'up' | 'stack' | 'no'; it?: Item; x: number; z: number; w: number; h: number; cost: number; why: string };
+/** What placing build.sel at (x,z) would do: a new item, or grow one that's already there. */
+function planAt(t: string, x: number, z: number): Plan {
+  const s = snap(t, build.rot, x, z), base: Plan = { mode: 'new', x: s.x, z: s.z, w: 1, h: 1, cost: costOf(t), why: '' };
+  if (t === 'coop' && !build.bag) {
+    for (const c of coops()) {
+      const rc = coopRect(c);
+      if (inRect(x, z, rc, 0.2)) {
+        if (c.h >= EXT.maxH) return { ...base, mode: 'no', it: c, x: c.x, z: c.z, w: c.w, h: c.h, why: 'This coop already has an upstairs.' };
+        if (G.level < EXT.upLevel) return { ...base, mode: 'no', it: c, x: c.x, z: c.z, w: c.w, h: c.h, why: `Building upstairs unlocks at level ${EXT.upLevel}.` };
+        return { mode: 'up', it: c, x: c.x, z: c.z, w: c.w, h: c.h + 1, cost: EXT.up, why: `Adds an upstairs: room for ${COOP_CAP * c.w} more hens.` };
+      }
+      for (const dir of [1, -1]) {
+        const edge = dir > 0 ? rc.x1 - 0.5 : rc.x0 + 0.1, far = edge + dir * (BAY + 0.6);
+        if (Math.abs(z - c.z) < 1.7 && (dir > 0 ? x > edge && x < far : x < edge && x > far)) {
+          if (c.w >= EXT.maxW) return { ...base, mode: 'no', it: c, x: c.x, z: c.z, w: c.w, h: c.h, why: 'Three bays is as long as a coop gets.' };
+          const nx = c.x + (dir * BAY) / 2;
+          if (!canPlace('coop', 0, nx, c.z, c.w + 1, c)) return { ...base, mode: 'no', it: c, x: nx, z: c.z, w: c.w + 1, h: c.h, why: 'Something is in the way of the extension.' };
+          return { mode: 'side', it: c, x: nx, z: c.z, w: c.w + 1, h: c.h, cost: EXT.side, why: `Extends the coop sideways: room for ${COOP_CAP * c.h} more hens.` };
+        }
+      }
+    }
+  }
+  if (t === 'haybale') {
+    const b = items.find(i => i.t === 'haybale' && dist(i.x, i.z, x, z) < 0.7);
+    if (b) return b.h >= 3 ? { ...base, mode: 'no', it: b, x: b.x, z: b.z, h: 3, why: 'Three bales is a tall enough stack.' } : { ...base, mode: 'stack', it: b, x: b.x, z: b.z, h: b.h + 1, why: 'Stacks on the bale below.' };
+  }
+  return base;
+}
+const RANGES: Record<string, number> = { well: 6, beehive: 8, windmill: 12, feeder: 4.5, dustbath: 5, lantern: 12, scarecrow: 9 };
+/** Proximity bonuses for t at (x,z), in plain words, plus the items they touch (for the preview). */
+function nearby(t: string, x: number, z: number, skip: Item | null = null) {
+  const lines: string[] = [], touch: Item[] = [];
+  const near = (k: string, r: number) => items.filter(i => i !== skip && i.t === k && dist(i.x, i.z, x, z) <= r);
+  if (t === 'patch') {
+    const well = near('well', RANGES.well)[0], adj = near('patch', 2.5).length, bee = near('beehive', RANGES.beehive)[0], mill = near('windmill', RANGES.windmill)[0];
+    if (well) { lines.push('watered by the well, +50% growth'); touch.push(well); }
+    if (adj) { lines.push(`a field of ${adj + 1} patches, +${Math.min(4, adj) * 15}%`); touch.push(...near('patch', 2.5)); }
+    if (bee) { lines.push('bees, +20%'); touch.push(bee); }
+    if (mill) { lines.push('the windmill sows it each morning'); touch.push(mill); }
+  } else if (t === 'well' || t === 'beehive' || t === 'windmill') {
+    const ps = near('patch', RANGES[t]); touch.push(...ps);
+    lines.push(ps.length ? `${t === 'well' ? 'waters' : t === 'beehive' ? 'pollinates' : 'sows'} ${ps.length} feed patch${ps.length > 1 ? 'es' : ''}` : `${t === 'well' ? 'waters' : t === 'beehive' ? 'helps' : 'sows'} feed patches within ${RANGES[t]}`);
+  } else if (t === 'nestbox') {
+    const c = coops().find(c => inRect(x, z, coopRect(c), 2.6));
+    if (c) { touch.push(c); lines.push(nestBoxes(c) < 2 * c.w ? '+2 room in this coop' : 'this coop has all the nest boxes it can use'); } else lines.push('place it beside a coop to add room');
+  } else if (t === 'feeder') lines.push('hungry hens within 4.5 feed themselves');
+  else if (t === 'dustbath') lines.push('spooked hens calm down here, and can still lay');
+  else if (t === 'lantern') lines.push('hens nearby find their way home faster at dusk');
+  else if (t === 'scarecrow') lines.push('keeps hawks off hens within 9');
+  else if (t === 'flowers' || t === 'pond' || t === 'sunflowers' || t === 'birdbath') lines.push('butterflies visit');
+  else if (t === 'market') lines.push('every order pays an extra gift');
+  return { lines, touch, range: RANGES[t] || 0 };
+}
+/** Feed patch growth: wells, neighbouring patches and bees all help; rain doubles it. */
+function patchGrowth(p: Item) {
+  const n = nearby('patch', p.x, p.z, p);
+  let k = 1;
+  if (items.some(i => i.t === 'well' && dist(i.x, i.z, p.x, p.z) <= RANGES.well)) k += 0.5;
+  k += Math.min(4, items.filter(i => i !== p && i.t === 'patch' && dist(i.x, i.z, p.x, p.z) <= 2.5).length) * 0.15;
+  if (items.some(i => i.t === 'beehive' && dist(i.x, i.z, p.x, p.z) <= RANGES.beehive)) k += 0.2;
+  void n;
+  return k * (G.weather === 'rain' ? 2 : 1);
+}
+const rangeRing = new THREE.Mesh(new THREE.RingGeometry(0.96, 1, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xfff3c4, transparent: true, opacity: 0.7, depthWrite: false }));
+rangeRing.visible = false; scene.add(rangeRing);
+let ghostKey = '', plan: Plan | null = null, touchT = 0;
+function updateGhost(dt: number) {
+  if (!build.sel || build.sel === 'remove') { rangeRing.visible = false; plan = null; return; }
+  const t = build.sel;
+  plan = planAt(t, build.x, build.z);
+  const key = `${t}|${plan.mode}|${plan.w}|${plan.h}|${build.rot}`;
+  if (key !== ghostKey) {
+    ghostKey = key;
+    if (build.ghost) scene.remove(build.ghost);
+    build.ghost = buildMesh(t, build.rot, plan.w, plan.h).mesh;
+    build.ghost.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.material = ghostOk; m.castShadow = false; } });
+    scene.add(build.ghost); build.ok = true;
+  }
+  const g = build.ghost!;
+  g.visible = build.has; g.position.set(plan.x, plan.mode === 'up' ? 0.06 : 0.03, plan.z);
+  if (plan.mode === 'up' || plan.mode === 'side' || plan.mode === 'stack') g.scale.setScalar(1.015); else g.scale.setScalar(1);
+  const ok = plan.mode !== 'no' && (plan.mode !== 'new' || canPlace(t, build.rot, plan.x, plan.z)) && G.eggs >= plan.cost;
+  if (ok !== build.ok) { build.ok = ok; g.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) m.material = ok ? ghostOk : ghostBad; }); }
+  const nb = nearby(t, plan.x, plan.z, plan.it || null);
+  rangeRing.visible = build.has && nb.range > 0;
+  if (rangeRing.visible) { rangeRing.position.set(plan.x, 0.05, plan.z); rangeRing.scale.setScalar(nb.range); }
+  touchT -= dt;
+  if (build.has && touchT <= 0) { touchT = 0.9; for (const i of nb.touch) ring(i.x, i.z, 1.8, 0xfff3c4, 0.8); if (plan.it && plan.mode !== 'new') ring(plan.it.x, plan.it.z, 3, 0xf7c34f, 0.8); }
+}
+/** The line under the build tray: what this placement does, and what it's near. */
+function planText() {
+  if (!plan || !build.sel || build.sel === 'remove') return '';
+  const t = build.sel, name = DEFS[t].name, nb = nearby(t, plan.x, plan.z, plan.it || null);
+  const head = plan.mode === 'no' ? plan.why : plan.mode !== 'new' ? `${plan.why}${plan.cost ? ` ${plan.cost} eggs.` : ''}` : `${name}${plan.cost ? `, ${plan.cost} eggs` : ''}${build.bag ? ' (from your bag)' : ''}.`;
+  const tail = plan.mode === 'no' ? '' : nb.lines.length ? ` ${nb.lines.map(l => l[0].toUpperCase() + l.slice(1)).join('. ')}.` : '';
+  const how = touchMode ? ' Drag, then tap Place.' : ' Click to place. R rotates.';
+  return head + tail + (plan.mode === 'no' ? '' : how);
 }
 function placeAt(x: number, z: number) {
   if (build.sel === 'remove') {
@@ -624,15 +1090,37 @@ function placeAt(x: number, z: number) {
     for (const i of items) { const d = dist(x, z, i.x, i.z) - (DEFS[i.t].rad || 0.6) * 0.6; if (d < bd) { bd = d; best = i; } }
     if (!best) return;
     const it = best as Item;
+    if (DEFS[it.t].fixed || it.t === 'fairy' || it.t === 'mushrooms' || it.t === 'parcel') return toast('That stays where it is.');
     if (it.t === 'coop' && coops().length === 1) return toast('The farm needs at least one coop.');
-    G.eggs += DEFS[it.t].cost + it.eggs + it.brood; removeItem(it); sfx.pop(); puff(it.x, 0.5, it.z, 0xd9c7a0, 8, 3); queueSave();
+    if (it.bag) bagAdd(it.t); else addEggs('cream', DEFS[it.t].cost + it.spent);
+    for (const k of it.kinds) addEggs(k);
+    addEggs('cream', it.brood); removeItem(it); sfx.pop(); puff(it.x, 0.5, it.z, 0xd9c7a0, 8, 3); queueSave();
     return;
   }
-  const t = build.sel!, d = DEFS[t], s = snap(t, build.rot, x, z);
+  if (!build.sel) return;
+  const t = build.sel, pl = planAt(t, x, z);
+  if (pl.mode === 'no') return toast(pl.why, 2600);
+  if (pl.mode !== 'new') {
+    const it = pl.it!;
+    if (G.eggs < pl.cost) return toast('Not enough eggs in the basket.');
+    spendEggs(pl.cost); it.spent += pl.cost;
+    if (pl.mode === 'side') { it.x = pl.x; it.w = pl.w; } else it.h = pl.h;
+    rebuildItem(it); addXP(XP.build * 2);
+    sfx.buy(); puff(it.x, pl.mode === 'up' ? 3 : 1, it.z, 0xfff3c4, 14, 3);
+    if (pl.mode === 'stack' && build.bag) { G.bag[t]--; if (G.bag[t] <= 0) { delete G.bag[t]; selectBuild(null); } }
+    if (pl.mode !== 'stack') { toast(pl.mode === 'up' ? `Upstairs added. The coop sleeps ${capOf(it)} now.` : `The coop is ${it.w} bays long and sleeps ${capOf(it)}.`, 3600, 'item:coop'); if (it.w * it.h === 2) setTimeout(() => toast('A weathervane went up on the roof.', 3000, 'item:coop'), 3800); }
+    queueSave();
+    return;
+  }
+  const s = { x: pl.x, z: pl.z }, cost = pl.cost;
   if (!canPlace(t, build.rot, s.x, s.z)) return;
-  if (G.eggs < d.cost) return toast('Not enough eggs in the basket.');
-  G.eggs -= d.cost;
-  addItem(t, s.x, s.z, build.rot);
+  if (G.eggs < cost) return toast('Not enough eggs in the basket.');
+  spendEggs(cost);
+  const fromBag = build.bag;
+  if (fromBag) { G.bag[t]--; if (G.bag[t] <= 0) { delete G.bag[t]; selectBuild(null); } }
+  const it = addItem(t, s.x, s.z, build.rot, fromBag ? { bag: true } : {});
+  if (fromBag) it.pop = 0;
+  if (!fromBag) addXP(XP.build);
   sfx.dig(); puff(s.x, 0.3, s.z, 0xd9c7a0, 5, 2);
   queueSave();
 }
@@ -667,6 +1155,9 @@ window.addEventListener('keydown', e => {
   if (k === 'enter' && !$('overlay').hidden) return start(false);
   if (!G.started) return;
   if (paused) { if (k === 'escape' || k === 'p') setPaused(false); return; }
+  if (sheetOpen) { if (k === 'escape' || k === 'enter' || (k === 'j' && sheetKind === 'journal') || (k === 'o' && sheetKind === 'orders')) { e.preventDefault(); if (sheetKind === 'summary' && k !== 'escape') { nextSheet(); G.clock = CYCLE - 0.01; } else nextSheet(); } return; }
+  if (k === 'j') { openJournal(); return; }
+  if (k === 'o') { openOrders(); return; }
   if (k === 'p') { setPaused(true); return; }
   if (k === 'q') whistle('gather');
   else if (k === 'f') whistle('bring');
@@ -729,7 +1220,8 @@ document.querySelectorAll<HTMLButtonElement>('[data-place]').forEach(b => b.addE
   else if (build.sel) selectBuild(build.sel);
 }));
 canvas.addEventListener('wheel', e => { zoom = clamp(zoom * (e.deltaY > 0 ? 1.08 : 0.93), 0.5, 1.5); e.preventDefault(); }, { passive: false });
-document.querySelectorAll<HTMLButtonElement>('[data-cmd]').forEach(b => b.addEventListener('click', () => { const c = b.dataset.cmd!; if (c === 'build') toggleBuild(); else whistle(c); b.blur(); }));
+document.querySelectorAll<HTMLButtonElement>('[data-cmd]').forEach(b => b.addEventListener('click', () => { initAudio(); const c = b.dataset.cmd!; if (c === 'build') toggleBuild(); else if (c === 'journal') openJournal(); else whistle(c); b.blur(); }));
+$('ordersBtn').addEventListener('click', () => { initAudio(); openOrders(); });
 function toggleMute() { setMuted(!isMuted()); $('mute').textContent = isMuted() ? 'Sound off' : 'Sound on'; }
 $('mute').addEventListener('click', () => { initAudio(); toggleMute(); });
 $('music').addEventListener('click', () => { initAudio(); setMusic(!isMusicOn()); $('music').textContent = isMusicOn() ? 'Music on' : 'Music off'; });
@@ -821,7 +1313,7 @@ function updateDog(dt: number) {
 }
 
 function spook(x: number, z: number, rad: number) {
-  for (const h of hens) if (h.state === 'out' && dist(h.x, h.z, x, z) < rad) { h.spooked = true; h.panic = 1; h.patch = null; h.eatT = 0; }
+  for (const h of hens) if (h.state === 'out' && h.trait !== 'brave' && dist(h.x, h.z, x, z) < rad * (h.trait === 'shy' ? 1.3 : 1)) { h.spooked = true; h.panic = 1; h.patch = null; h.eatT = 0; }
   sfx.cluck(1);
 }
 function updateHens(dt: number) {
@@ -865,32 +1357,49 @@ function updateHens(dt: number) {
     const calm = h.fear < 0.08 && h.panic < 0.05;
     let walk = 1.1, sleeping = false;
     if (ph === 'day') h.lost = false;
-    if (ph !== 'day') { // evening: head for a coop with room
+    const bedtime = ph !== 'day' || (h.trait === 'sleepy' && G.clock > DAY * 0.88); // Sleepy hens go up early
+    if (bedtime) { // evening: head for a coop with room
       if (!h.coop || !items.includes(h.coop)) {
         h.coop = null; let bd = 20;
-        for (const c of coops()) { const dr0 = door(c), dd = dist(h.x, h.z, dr0.x, dr0.z); if (dd < bd && coopCount(c) < COOP_CAP) { bd = dd; h.coop = c; } }
+        for (const c of coops()) { const dr0 = door(c), dd = dist(h.x, h.z, dr0.x, dr0.z); if (dd < bd && coopCount(c) < capOf(c)) { bd = dd; h.coop = c; } }
       }
       if (h.coop) {
         const dr = door(h.coop), dd = dist(h.x, h.z, dr.x, dr.z);
         if (dd < 0.75) { h.state = 'housed'; h.model.group.visible = false; puff(h.x, 0.5, h.z, 0xfff3c4, 3, 1.5); sfx.home(); continue; }
-        h.wx = dr.x; h.wz = dr.z; walk = 2.0; h.idle = 0;
+        // a lantern nearby lights the way: hens walk home faster
+        h.wx = dr.x; h.wz = dr.z; walk = (h.trait === 'sleepy' ? 2.5 : 2.0) * (items.some(i => i.t === 'lantern' && dist(i.x, i.z, h.x, h.z) < RANGES.lantern) ? 1.35 : 1); h.idle = 0;
         const wp = navStep(h.x, h.z, dr.x, dr.z); h.lost = !wp;
         if (wp) { h.wx = wp.x; h.wz = wp.z; }
         if (!calm && dd < 6) { ax += ((dr.x - h.x) / dd) * 2.4; az += ((dr.z - h.z) / dd) * 2.4; }
       } else { h.lost = true; if (ph === 'night') sleeping = true; }
       h.patch = null; h.eatT = 0;
     } else if (calm) {
-      h.fed = Math.min(1, h.fed + forage * dt);
+      h.fed = Math.min(1, h.fed + forage * dt * (h.trait === 'greedy' ? 0.8 : 1));
+      const feeder = items.find(i => i.t === 'feeder' && dist(i.x, i.z, h.x, h.z) < 22);
+      if (feeder && dist(feeder.x, feeder.z, h.x, h.z) < RANGES.feeder) h.fed = Math.min(1, h.fed + 0.02 * dt);
+      // a spooked hen heads for a dust bath; five seconds in the sand and she's calm again
+      const bath = h.spooked ? items.find(i => i.t === 'dustbath' && dist(i.x, i.z, h.x, h.z) < 22) : null;
+      if (bath && h.eatT <= 0) {
+        const bd = dist(bath.x, bath.z, h.x, h.z);
+        if (bd < 1.1) {
+          h.bathT += dt; h.wx = h.x; h.wz = h.z;
+          if (((h.bathT * 3) | 0) !== (((h.bathT - dt) * 3) | 0)) puff(h.x, 0.2, h.z, 0xe8d29c, 2, 1.2);
+          if (h.bathT > 5) { h.spooked = false; h.bathT = 0; toast(`${h.name} had a dust bath and feels much better. She can still lay tonight.`, 3200, 'item:dustbath'); }
+        } else { const wp = navStep(h.x, h.z, bath.x, bath.z); if (wp) { h.wx = wp.x; h.wz = wp.z; h.idle = 0; walk = 1.6; } }
+      } else
       if (h.eatT > 0) {
         h.eatT -= dt; h.wx = h.x; h.wz = h.z;
-        if (h.eatT <= 0 && h.patch && h.patch.grow >= 1) { h.fed = Math.min(1, h.fed + 0.7); if (--h.patch.servings <= 0) h.patch.grow = -1; refreshItem(h.patch); h.patch = null; }
+        if (h.eatT <= 0 && h.patch && h.patch.grow >= 1) { h.fed = Math.min(1, h.fed + (h.trait === 'bossy' ? 0.9 : 0.7)); if (--h.patch.servings <= 0) h.patch.grow = -1; refreshItem(h.patch); h.patch = null; }
       } else if (h.patch) {
         if (h.patch.grow < 1 || !items.includes(h.patch)) h.patch = null;
         else if (dist(h.x, h.z, h.patch.x, h.patch.z) < 1.0) h.eatT = 2.5;
         else { const wp = navStep(h.x, h.z, h.patch.x, h.patch.z); if (wp) { h.wx = wp.x; h.wz = wp.z; h.idle = 0; walk = 1.5; } else h.patch = null; }
       } else if (h.fed < 0.6) {
         h.seekT -= dt;
-        if (h.seekT <= 0) { h.seekT = 4; let bd = 24; for (const i of items) if (i.t === 'patch' && i.grow >= 1) { const dd = dist(h.x, h.z, i.x, i.z); if (dd < bd && navField(i.x, i.z)[(clamp(Math.floor(h.z) + NAV_N, 0, NAV_W - 1)) * NAV_W + clamp(Math.floor(h.x) + NAV_N, 0, NAV_W - 1)] < 65535) { bd = dd; h.patch = i; } } }
+        if (h.seekT <= 0) {
+          h.seekT = 4; let bd = 24; for (const i of items) if (i.t === 'patch' && i.grow >= 1) { const dd = dist(h.x, h.z, i.x, i.z); if (dd < bd && navField(i.x, i.z)[(clamp(Math.floor(h.z) + NAV_N, 0, NAV_W - 1)) * NAV_W + clamp(Math.floor(h.x) + NAV_N, 0, NAV_W - 1)] < 65535) { bd = dd; h.patch = i; } }
+          if (!h.patch && feeder && dist(feeder.x, feeder.z, h.x, h.z) > 2.5) { const a = R() * 6.283; h.wx = feeder.x + Math.cos(a) * 1.4; h.wz = feeder.z + Math.sin(a) * 1.4; h.idle = 4; }
+        }
       }
     }
     if (calm && !sleeping) {
@@ -901,8 +1410,9 @@ function updateHens(dt: number) {
         if (h.idle <= 0) {
           h.idle = 1 + R() * 3.5;
           for (let i = 0; i < 6; i++) {
-            const near = roo && roo !== h && roo.state === 'out' && R() < 0.75 ? roo : null;
-            const a = R() * 6.283, r = near ? 1 + R() * 3.5 : 2 + R() * 6, x = (near || h).x + Math.cos(a) * r, z = (near || h).z + Math.sin(a) * r;
+            // Nosy hens trail the dog; everyone else drifts near the rooster. Shy hens don't stray far.
+            const near: Body | null = h.trait === 'nosy' && R() < 0.7 ? dog : roo && roo !== h && roo.state === 'out' && R() < 0.75 ? roo : null;
+            const a = R() * 6.283, r = (near ? 1 + R() * 3.5 : 2 + R() * 6) * (h.trait === 'shy' ? 0.55 : 1), x = (near || h).x + Math.cos(a) * r, z = (near || h).z + Math.sin(a) * r;
             if (isOpen(x, z, 1)) { h.wx = x; h.wz = z; break; }
           }
         }
@@ -923,7 +1433,13 @@ function updateHens(dt: number) {
     turn(g, h.face, dt * 10);
     h.model.inner.rotation.z = Math.sin(h.anim) * Math.min(0.2, sp * 0.06);
     h.model.inner.position.y = Math.abs(Math.sin(h.anim)) * Math.min(0.06, sp * 0.03);
-    const em = h.spooked && h.panic < 0.3 && ph === 'day' ? 'spooked' : h.lost && ph !== 'day' && !sleeping ? 'lost' : sleeping ? 'sleep' : h.eatT > 0 ? 'eat' : ph === 'day' && h.fed < 0.35 && G.clock > DAY * 0.45 && !h.rooster ? 'hungry' : '';
+    // idle life: a gentle squash-and-bob when standing, a happy bounce after a fuss
+    const still = Math.max(0, 1 - sp * 2), b = Math.sin(performance.now() * 0.005 + h.bold * 20);
+    if (h.loveT > 0) h.loveT -= dt;
+    const hop = h.loveT > 0 ? Math.abs(Math.sin(h.loveT * 9)) * 0.18 * Math.min(1, h.loveT) : 0;
+    h.model.inner.scale.set(1 - b * 0.02 * still, 1 + b * 0.04 * still, 1 - b * 0.02 * still);
+    h.model.inner.position.y += hop;
+    const em = h.loveT > 0 ? 'love' : h.spooked && h.panic < 0.3 && ph === 'day' ? 'spooked' : h.lost && ph !== 'day' && !sleeping ? 'lost' : sleeping ? 'sleep' : h.eatT > 0 ? 'eat' : ph === 'day' && h.fed < 0.35 && G.clock > DAY * 0.45 && !h.rooster ? 'hungry' : '';
     if (em !== h.emoteKind) { h.emoteKind = em; h.emote.visible = !!em; if (em) { h.emote.material.map = emoteTexture(em); h.emote.material.needsUpdate = true; } }
     if (em) h.emote.position.y = (1.45 + Math.sin(h.anim * 0.6) * 0.06) / g.scale.y;
     h.model.head.rotation.x = 0.4 * (sleeping ? 0.4 : h.eatT > 0 ? 0.6 + Math.sin(h.anim * 3) * 0.5 : sp < 0.2 && calm ? Math.max(0, Math.sin(h.anim * 0.9)) * 1.1 : Math.sin(h.anim) * 0.12);
@@ -938,11 +1454,11 @@ function updateHawk(dt: number) {
     if (h.timer > 0) return;
     h.timer = 55 + R() * 40;
     const crows = items.filter(i => i.t === 'scarecrow');
-    const prey = outHens().filter(c => !crows.some(s => dist(c.x, c.z, s.x, s.z) < 9));
+    const prey = outHens().filter(c => c.trait !== 'brave' && !crows.some(s => dist(c.x, c.z, s.x, s.z) < 9));
     if (!prey.length) return;
     h.target = prey[(R() * prey.length) | 0]; h.state = 'circle'; h.t = 0; h.a = R() * 6.28; h.y = 11;
     sfx.hawk(); if (theRooster()) sfx.crow();
-    toast('A hawk is circling. Stand by the hen, or whistle Away (R).');
+    toast('A hawk is circling. Stand by the hen, or whistle Away (R).', 3600, 'hawk'); seeVisitor('hawk');
   }
   h.t += dt;
   const tgt = h.target && h.target.state === 'out' && hens.includes(h.target) ? h.target : null, px = h.x, pz = h.z;
@@ -984,7 +1500,8 @@ function updatePred(p: Pred, dt: number) {
     p.state = 'hunt'; p.t = 0; p.steal = 0; p.group.visible = true;
     if (isFox) sfx.fox();
     if (theRooster()) sfx.crow();
-    toast(isFox ? 'A fox is about. Hens indoors are safe.' : 'A snake is after the eggs in the coop.');
+    toast(isFox ? 'A fox is about. Hens indoors are safe.' : 'A snake is after the eggs in the coop.', 3600, p.kind);
+    seeVisitor(p.kind);
   }
   let dx = 0, dz = 0, speed = 0;
   p.t += dt;
@@ -995,7 +1512,7 @@ function updatePred(p: Pred, dt: number) {
     if (dist(p.x, p.z, farmer.x, farmer.z) < 3 || dist(p.x, p.z, dog.x, dog.z) < 3) { p.state = 'flee'; toast(isFox ? 'The fox ran off.' : 'The snake slid away.'); }
     else if ((!hen && !coop) || p.t > (isFox ? 26 : 40)) p.state = 'flee';
     else if (hen && td < 0.9) { spook(tx, tz, 5); toast('The fox scattered the hens left outside.'); p.state = 'flee'; }
-    else if (coop && td < 1) { p.steal += dt; if (p.steal > 2.5) { coop.eggs--; refreshItem(coop); toast(isFox ? 'The fox stole an egg.' : 'The snake took an egg.'); sfx.pop(); p.state = 'flee'; } }
+    else if (coop && td < 1) { p.steal += dt; if (p.steal > 2.5) { coop.eggs--; coop.kinds.sort((a, b) => (a === 'cream' ? -1 : 0) - (b === 'cream' ? -1 : 0)).shift(); refreshItem(coop); toast(isFox ? 'The fox stole an egg.' : 'The snake took an egg.', 3000, p.kind); sfx.pop(); p.state = 'flee'; } }
     else { dx = tx - p.x; dz = tz - p.z; speed = isFox ? (hen && td < 5 ? 6.2 : 2.4) : 1.7; }
   }
   if (p.state === 'flee') {
@@ -1008,41 +1525,137 @@ function updatePred(p: Pred, dt: number) {
   p.anim += dt * (2 + speed * 2.2);
   p.group.position.set(p.x, 0, p.z);
   if (speed > 0.1) turn(p.group, Math.atan2(dx, dz), dt * 10);
-  if (isFox) { foxM.legs.forEach((leg, i) => { leg.position.y = 0.16 + Math.max(0, Math.sin(p.anim + (i % 3 === 0 ? 0 : Math.PI))) * 0.1; }); foxM.tail.rotation.y = Math.sin(p.anim * 0.5) * 0.3; }
-  else snakeM.segs.forEach((s, i) => { s.position.x = Math.sin(p.anim - i * 0.9) * 0.12; });
+  if (isFox) { foxM.legs.forEach((leg: THREE.Mesh, i: number) => { leg.position.y = 0.13 + Math.max(0, Math.sin(p.anim + (i % 3 === 0 ? 0 : Math.PI))) * 0.1; }); foxM.tail.rotation.y = Math.sin(p.anim * 0.5) * 0.4; }
+  else { snakeM.anims![0](p.anim, dt, 1); snakeM.obj.rotation.y = Math.sin(p.anim * 0.3) * 0.4; }
 }
 
 // ---------- day cycle ----------
 function dawn() {
   G.day++;
-  let laid = 0; const why: string[] = [];
+  let laid = 0; const why: string[] = [], specials: EggKind[] = [];
+  const sunny = G.weather === 'sunny';
   for (const h of [...hens]) {
     h.rough = h.state !== 'housed';
-    h.laid = false;
+    h.laid = false; h.doubled = false; h.egg = ''; h.petted = false;
     const c = h.coop;
-    if (h.chick) { // chicks from an earlier dawn grow up
-      const grown = addHen({ x: h.x, z: h.z, name: h.cock ? undefined : h.name, rooster: h.cock, fed: 0.3 });
+    if (h.chick) { // chicks from an earlier dawn grow up, keeping their breed
+      const grown = addHen({ x: h.x, z: h.z, name: h.cock ? undefined : h.name, rooster: h.cock, fed: 0.3, breed: h.breed, trait: h.trait, hearts: h.hearts });
       removeHen(h);
       if (h.state === 'housed' && c) releaseHen(grown, c);
       continue;
     }
     if (!h.rooster) {
-      if (h.fed >= 0.6 && !h.rough && !h.spooked && c) { c.eggs++; laid++; h.laid = true; }
-      else why.push(h.rough ? `${h.name} slept outside` : h.spooked ? `${h.name} was spooked` : `${h.name} went hungry`);
+      if (h.fed >= 0.6 && !h.rough && !h.spooked && c) {
+        // hearts raise the chance of a double, and at five hearts, of a golden egg
+        let kind: EggKind = BREEDS[h.breed].egg;
+        if (h.hearts >= 5 && R() < 0.06 + (h.trait === 'greedy' ? 0.04 : 0)) kind = 'golden';
+        const dbl = (h.hearts >= 3 ? 0.12 + (h.hearts - 3) * 0.06 : 0.03) + (h.trait === 'greedy' ? 0.15 : 0) + (sunny ? 0.12 : 0);
+        const n = R() < dbl ? 2 : 1;
+        for (let i = 0; i < n; i++) { c.eggs++; c.kinds.push(i ? BREEDS[h.breed].egg : kind); }
+        laid += n; h.laid = true; h.doubled = n > 1; h.egg = kind;
+        if (kind !== 'cream' && kind !== 'brown') specials.push(kind);
+      } else why.push(h.rough ? `${h.name} slept outside` : h.spooked ? `${h.name} was spooked` : `${h.name} went hungry`);
     }
     h.fed *= 0.15; h.spooked = false; h.patch = null; h.eatT = 0;
     if (h.state === 'housed' && c) releaseHen(h, c);
     h.coop = null;
   }
-  for (const c of coops()) while (c.brood > 0) { c.brood--; const d = door(c); addHen({ x: d.x + (R() - 0.5), z: d.z + 0.6, chick: true, fed: 0.6 }); G.stats.hatched++; puff(d.x, 0.4, d.z, 0xf2d35a, 6, 2); }
+  for (const c of coops()) while (c.brood > 0) {
+    c.brood--; const d = door(c);
+    const mums = hens.filter(h => !h.rooster && !h.chick), mum = mums[(R() * mums.length) | 0];
+    let breed: BreedId = mum ? mum.breed : 'leghorn';
+    if (mums.some(h => h.breed === 'araucana') && mums.some(h => ['rir', 'australorp', 'marans'].includes(h.breed)) && R() < 0.25) breed = 'olive';
+    const isNew = !G.journal.breeds[breed];
+    const ch = addHen({ x: d.x + (R() - 0.5), z: d.z + 0.6, chick: true, fed: 0.6, breed });
+    G.stats.hatched++; addXP(XP.hatch); puff(d.x, 0.4, d.z, 0xf2d35a, 6, 2);
+    if (isNew) { G.journal.breeds[breed] = true; queueSheet(() => revealHtml('breed', `A ${BREEDS[breed].name} chick`, `${ch.name} hatched overnight. ${BREEDS[breed].blurb}`, 'breed:' + breed, 'Welcome, ' + ch.name)); }
+  }
   const roos = hens.filter(h => h.rooster && !h.chick);
   let traded = 0;
-  while (roos.length > Math.max(1, Math.floor(hens.filter(h => !h.rooster).length / 8))) { removeHen(roos.pop()!); G.eggs += 4; traded++; }
+  while (roos.length > Math.max(1, Math.floor(hens.filter(h => !h.rooster).length / 8))) { removeHen(roos.pop()!); addEggs('cream', 4); traded++; }
+  // windmills sow every empty feed patch near them
+  for (const w of items.filter(i => i.t === 'windmill')) for (const p of items) if (p.t === 'patch' && p.grow < 0 && dist(p.x, p.z, w.x, w.z) < 12) { p.grow = 0; G.stats.planted++; }
   for (const c of coops()) refreshItem(c);
+  // yesterday's one-off things go, a new order goes up, then the morning's event
+  for (const it of items.filter(i => i.t === 'fairy' || i.t === 'mushrooms')) removeItem(it);
+  if (G.orders.length < orderSlots()) G.orders.push(makeOrder());
+  for (const b of items) if (b.t === 'board') refreshItem(b);
+  G.today = newToday(); G.today.laid = laid; G.summaryShown = false;
+  const ev = morningEvent();
   if (theRooster()) sfx.crow(); else sfx.win();
   if (laid) setTimeout(() => sfx.cackle(), 1800);
-  toast(`Day ${G.day}. ${laid} egg${laid === 1 ? '' : 's'} laid.` + (why.length ? ` ${why[0]}${why.length > 1 ? ` and ${why.length - 1} more had a bad day` : ''}.` : '') + (traded ? ' A spare cockerel went to the neighbours for 4 eggs.' : ''), 6000);
+  const sp = specials.length ? ` Something special in the nest: ${specials.length > 1 ? specials.length + ' rare eggs' : 'a ' + EGGS[specials[0]].name.toLowerCase()}.` : '';
+  toast(`Day ${G.day}. ${laid} egg${laid === 1 ? '' : 's'} laid.${sp}` + (why.length && !sp ? ` ${why[0]}${why.length > 1 ? ` and ${why.length - 1} more had a bad day` : ''}.` : '') + (traded ? ' A spare cockerel went to the neighbours for 4 eggs.' : ''), 6000, specials[0] ? 'egg:' + specials[0] : 'egg');
+  if (ev) setTimeout(() => toast(ev.text, 5200, ev.ic), 6400);
   save();
+}
+/** One small change each morning: the content varies, the structure never does. */
+function morningEvent(): { text: string; ic: string } | null {
+  G.weather = 'clear'; G.event = '';
+  if (G.day < 2) return null;
+  const roll = R(), room = birds() < capacity();
+  const spot = (minR: number, maxR: number) => { for (let i = 0; i < 40; i++) { const a = R() * 6.283, r = minR + R() * (maxR - minR), x = Math.cos(a) * r, z = Math.sin(a) * r; if (isOpen(x, z, 1.6) && !items.some(it => dist(it.x, it.z, x, z) < 3)) return { x, z }; } return null; };
+  if (roll < 0.2) {
+    G.weather = 'rain'; G.event = 'rain';
+    const gone = obstacles.filter(o => !o.alive && Math.hypot(o.x, o.z) < WORLD_R - 3).sort(() => R() - 0.5).slice(0, 3);
+    for (const o of gone) if (!items.some(it => dist(it.x, it.z, o.x, o.z) < 1.5)) addItem('mushrooms', o.x, o.z, 0, { eggs: 0 });
+    return { text: 'Rain today. Feed grows twice as fast, and mushrooms are up where you cleared.', ic: 'mushroom' };
+  }
+  if (roll < 0.35) { G.weather = 'sunny'; G.event = 'sunny'; return { text: 'A golden morning. Happy hens lay more doubles tonight.', ic: 'egg' }; }
+  if (roll < 0.5 && G.day > 2) { const p = spot(15, 24); if (p) { addItem('fairy', p.x, p.z, 0, { eggs: 0 }); G.event = 'fairy'; return { text: 'A fairy ring appeared overnight near the trees. Go and look inside.', ic: 'fairy' }; } }
+  if (roll < 0.65) {
+    const b = items.find(i => i.t === 'board'), p = b ? { x: b.x + 1.4, z: b.z + 1.2 } : spot(3, 8);
+    if (p) { const it = addItem('parcel', p.x, p.z, 0, { eggs: 0 }); it.extra.gift = GIFTS[(R() * GIFTS.length) | 0]; it.extra.who = NEIGHBOURS[(R() * NEIGHBOURS.length) | 0].name; G.event = 'parcel'; return { text: 'There\'s a parcel by the noticeboard.', ic: 'parcel' }; }
+  }
+  if (roll < 0.75 && room && coops().length) {
+    const pool = unlockedBreeds(), breed = pool[(R() * pool.length) | 0], a = R() * 6.283;
+    const h = addHen({ x: Math.cos(a) * (WORLD_R - 3), z: Math.sin(a) * (WORLD_R - 3), breed, fed: 0.5 });
+    h.wx = 0; h.wz = 0; seeVisitor('stray'); G.event = 'stray';
+    return { text: `A stray ${BREEDS[breed].name} wandered in. Her name is ${h.name}, apparently.`, ic: 'breed:' + breed };
+  }
+  return null;
+}
+// ---------- rain and butterflies ----------
+const RAIN_N = 700;
+const rainGeo = new THREE.BufferGeometry(); rainGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(RAIN_N * 6), 3));
+const rain = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: 0xcfe0f0, transparent: true, opacity: 0, depthWrite: false }));
+rain.frustumCulled = false; scene.add(rain);
+const drops = Array.from({ length: RAIN_N }, () => ({ x: (R() - 0.5) * 50, y: R() * 18, z: (R() - 0.5) * 40, v: 16 + R() * 6 }));
+let rainK = 0;
+function updateRain(dt: number) {
+  const want = G.weather === 'rain' && phase() !== 'night' ? 1 : 0;
+  rainK += (want - rainK) * Math.min(1, dt * 0.8);
+  rain.visible = rainK > 0.02; if (!rain.visible) return;
+  (rain.material as THREE.LineBasicMaterial).opacity = 0.75 * rainK;
+  const a = rainGeo.attributes.position as THREE.BufferAttribute, p = a.array as Float32Array;
+  drops.forEach((d, i) => {
+    d.y -= d.v * dt; if (d.y < 0) { d.y = 14 + R() * 6; d.x = (R() - 0.5) * 50; d.z = (R() - 0.5) * 40; if (R() < 0.04) puff(camTarget.x + d.x, 0.05, camTarget.z + d.z, 0xcfe0f0, 1, 0.5); }
+    const x = camTarget.x + d.x, z = camTarget.z + d.z;
+    p.set([x, d.y, z, x - 0.08, d.y + 0.7, z - 0.05], i * 6);
+  });
+  a.needsUpdate = true;
+}
+type Fly = { o: THREE.Object3D; anim: Anim; home: Item; a: number; r: number; sp: number; h: number };
+const flies: Fly[] = [];
+function updateButterflies(dt: number) {
+  const homes = items.filter(i => i.t === 'flowers' || i.t === 'pond' || i.t === 'sunflowers' || i.t === 'birdbath');
+  const want = phase() === 'night' || G.weather === 'rain' ? 0 : Math.min(7, homes.length + homes.filter(i => i.t === 'pond').length);
+  while (flies.length < want) {
+    const home = homes[(R() * homes.length) | 0], b = made.butterfly();
+    b.obj.scale.setScalar(0.7); scene.add(b.obj);
+    flies.push({ o: b.obj, anim: b.anims![0], home, a: R() * 6.283, r: 0.8 + R() * 1.6, sp: (R() < 0.5 ? -1 : 1) * (0.5 + R() * 0.6), h: 0.4 + R() * 0.8 });
+    seeVisitor('butterfly');
+  }
+  while (flies.length > want) scene.remove(flies.pop()!.o);
+  const t = performance.now() * 0.001;
+  for (const f of flies) {
+    if (!items.includes(f.home)) { f.home = homes[(R() * homes.length) | 0] || f.home; }
+    f.a += f.sp * dt;
+    const r = f.r + Math.sin(t * 0.7 + f.h * 9) * 0.5;
+    f.o.position.set(f.home.x + Math.cos(f.a) * r, f.h + Math.sin(t * 1.3 + f.r) * 0.2, f.home.z + Math.sin(f.a) * r);
+    f.o.rotation.y = -f.a + (f.sp > 0 ? 0 : Math.PI);
+    f.anim(t, dt, 1);
+  }
 }
 const cA = new THREE.Color(), cB = new THREE.Color();
 function tri(out: THREE.Color, a: number, b: number, c: number, k: number) {
@@ -1060,6 +1673,7 @@ function updateSky(dt: number) {
   sun.intensity = k < 0.6 ? lerp(3.1, 2.7, k / 0.6) : lerp(2.7, 1.3, (k - 0.6) / 0.4);
   tri(hemi.color, 0xd3ebff, 0xffe4cf, 0x5a6aa8, k); hemi.intensity = lerp(1.35, 1.15, k);
   tri(cA, 0xcfe6e4, 0xf0b890, 0x1f2a48, k);
+  if (rainK > 0.01) { cA.lerp(cB.setHex(0x9aa9b4), rainK * 0.55); sun.intensity *= 1 - rainK * 0.55; hemi.color.lerp(cB.setHex(0xb9c6d2), rainK * 0.5); }
   (scene.background as THREE.Color).copy(cA); scene.fog!.color.copy(cA);
   sun.target.position.copy(camTarget);
   sun.position.set(camTarget.x + lerp(-22, -34, k), lerp(24, 13, k), camTarget.z + lerp(13, 8, k));
@@ -1079,10 +1693,20 @@ const GOALS: { text: string; done: () => boolean; reward: number; at?: () => Bod
   { text: 'Buy another hen', done: () => hens.filter(h => !h.rooster).length >= 4, reward: 2, ui: 'build', pal: () => 'hen' },
   { text: 'Get a rooster so eggs can hatch', done: () => !!theRooster(), reward: 3, ui: 'build', pal: () => 'rooster' },
   { text: 'Leave an egg to hatch at the coop', done: () => G.stats.hatched > 0 || coops().some(c => c.brood > 0), reward: 3, at: coopDoor },
-  { text: 'Build a second coop', done: () => coops().length >= 2, reward: 5, ui: 'build', pal: () => 'coop' },
+  { text: 'Make room for 8 birds: build a second coop, or one beside the first', done: () => coops().length >= 2 || coops().some(c => c.w * c.h >= 2), reward: 5, ui: 'build', pal: () => 'coop' },
   { text: 'Place 5 decorations', done: () => decorCount() >= 5, reward: 3, ui: 'build', pal: () => 'flowers' },
   { text: 'Grow the flock to 8 birds', done: () => hens.length >= 8, reward: 6 },
+  { text: 'Fill an order on the noticeboard', done: () => G.stats.orders > 0, reward: 3, at: () => items.find(i => i.t === 'board') || null },
+  { text: 'Pet a hen until she has 3 hearts', done: () => hens.some(h => h.hearts >= 3), reward: 3 },
+  { text: 'Find 5 things in the woods', done: () => G.stats.finds >= 5, reward: 4 },
+  { text: 'Fill 8 pages of the field journal', done: () => journalCount() >= 8, reward: 4, ui: 'journal' },
+  { text: 'Reach farm level 4', done: () => G.level >= 4, reward: 5 },
+  { text: 'Get a hen to 5 hearts', done: () => hens.some(h => h.hearts >= 5), reward: 5 },
+  { text: 'Fill 10 orders', done: () => G.stats.orders >= 10, reward: 8 },
+  { text: 'Collect a golden egg', done: () => !!G.journal.eggs.golden, reward: 10 },
+  { text: 'Fill every page of the journal', done: () => journalCount() >= FINDS.length + BREED_IDS.length + EGG_KINDS.length + VISITORS.length, reward: 20, ui: 'journal' },
 ];
+const journalCount = () => Object.keys(G.journal.finds).length + Object.keys(G.journal.breeds).length + Object.keys(G.journal.eggs).length + Object.keys(G.journal.visitors).length;
 const goalArrow = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.8, 4).rotateX(Math.PI), new THREE.MeshBasicMaterial({ color: 0xf2c14e }));
 goalArrow.visible = false; scene.add(goalArrow);
 const focusRing = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xfff3c4, transparent: true, opacity: 0.75, depthWrite: false }));
@@ -1095,7 +1719,7 @@ function updateGoals(dt: number) {
   goalT -= dt; if (goalT > 0 || !G.started) return; goalT = 0.5;
   if (G.goal === 2) { let bd = 1e9; nearBush = null; for (const o of obstacles) if (o.alive && o.bush) { const d = dist(o.x, o.z, farmer.x, farmer.z); if (d < bd) { bd = d; nearBush = o; } } }
   const g = GOALS[G.goal];
-  if (g && g.done()) { G.eggs += g.reward; G.goal++; sfx.win(); toast(G.goal === 3 ? `Done. +${g.reward} eggs. The dog knows four whistles: try them.` : `Done. +${g.reward} eggs.`); queueSave(); }
+  if (g && g.done()) { addEggs('cream', g.reward); addXP(5); G.goal++; sfx.win(); toast(G.goal === 3 ? `Done. +${g.reward} eggs. ${DOG_NAME} knows four whistles: try them.` : `Done: ${g.text.toLowerCase()}. +${g.reward} eggs.`, 3600, 'rosette'); queueSave(); }
 }
 
 // ---------- hud ----------
@@ -1104,15 +1728,19 @@ function setText(id: string, s: string) { if (cache[id] !== s) { cache[id] = s; 
 function updateHud() {
   const ph = phase();
   setText('day', `Day ${G.day}`);
-  setText('phase', ph === 'day' ? (G.clock < DAY * 0.4 ? 'Morning' : G.clock < DAY * 0.75 ? 'Afternoon' : 'Late afternoon') : ph === 'dusk' ? 'Dusk: hens head home' : 'Night');
-  $('sunfill').style.transform = `scaleX(${G.clock / CYCLE})`;
-  $('sun').classList.toggle('dusk', ph !== 'day');
+  setText('phase', (G.weather === 'rain' && ph === 'day' ? 'Rainy ' : G.weather === 'sunny' && ph === 'day' ? 'Golden ' : '') + (ph === 'day' ? (G.clock < DAY * 0.4 ? 'morning' : G.clock < DAY * 0.75 ? 'afternoon' : 'late afternoon') : ph === 'dusk' ? 'dusk: hens head home' : 'night').replace(/^./, c => c.toUpperCase()));
+  const sunEl = $('sun'); sunEl.style.setProperty('--p', `${Math.round((G.clock / CYCLE) * 100)}%`);
+  sunEl.classList.toggle('dusk', ph === 'dusk'); sunEl.classList.toggle('night', ph === 'night'); sunEl.classList.toggle('rain', G.weather === 'rain' && ph === 'day');
   setText('eggs', String(G.eggs));
+  const la = xpFor(G.level), lb = xpFor(G.level + 1);
+  setText('lvl', `Level ${G.level}`); ($('lvlFill') as HTMLElement).style.width = `${Math.round(clamp((G.xp - la) / (lb - la), 0, 1) * 100)}%`;
+  setText('ordersN', String(G.orders.length));
+  $('ordersBtn').classList.toggle('ready', G.orders.some(canFill));
   setText('flock', `${hens.length}/${capacity()}`);
   setText('goal', GOALS[G.goal] ? GOALS[G.goal].text : 'The farm is yours. Keep building.');
   setText('goalN', GOALS[G.goal] ? `To do ${G.goal + 1}/${GOALS.length}` : 'All done');
   const i = G.started && !build.sel && !farmer.act ? findInteract(farmer.x, farmer.z, 1.5, false) : null;
-  const pr = build.sel === 'remove' ? (touchMode ? 'Tap an item to remove it' : 'Click an item to remove it') : build.sel ? (touchMode ? `Drag the ${DEFS[build.sel].name.toLowerCase()} into position, then tap Place` : `Click to place ${DEFS[build.sel].name.toLowerCase()}. R rotates, Esc stops.`) : '';
+  const pr = build.sel === 'remove' ? (touchMode ? 'Tap an item to remove it' : 'Click an item to remove it') : build.sel ? (build.has ? planText() : (touchMode ? `Drag the ${DEFS[build.sel].name.toLowerCase()} into position, then tap Place` : `Move over the farm to place the ${DEFS[build.sel].name.toLowerCase()}.`)) : '';
   const pb = $('placeBar'), showPb = touchMode && !!build.sel; if (pb.hidden === showPb) pb.hidden = !showPb;
   ($('placeBtn') as HTMLButtonElement).disabled = !build.ok || build.sel === 'remove';
   setText('prompt', pr); $('prompt').classList.toggle('show', !!pr);
@@ -1120,7 +1748,7 @@ function updateHud() {
   focusRing.visible = !!i;
   if (i) {
     setText('bubbleT', i.label);
-    tv.set(i.x, i.kind === 'coop' ? 2.6 : i.kind === 'obst' ? 2.2 : 1.4, i.z).project(camera);
+    tv.set(i.x, i.kind === 'coop' ? 1.9 : i.kind === 'obst' ? 2.2 : i.kind === 'board' ? 2.4 : 1.4, i.z).project(camera);
     bub.style.transform = `translate(-50%, -100%) translate(${((tv.x + 1) / 2) * window.innerWidth}px, ${((1 - tv.y) / 2) * window.innerHeight}px)`;
     focusRing.position.set(i.x, 0.07, i.z); focusRing.scale.setScalar(i.kind === 'obst' ? i.ref.r + 0.5 : i.kind === 'coop' ? 1.3 : 1.2);
   }
@@ -1128,9 +1756,9 @@ function updateHud() {
   const gl = GOALS[G.goal];
   document.querySelectorAll<HTMLElement>('[data-cmd]').forEach(b => {
     const c = b.dataset.cmd!;
-    b.classList.toggle('on', c === dog.mode || (c === 'away' && dog.mode === 'chase') || (c === 'build' && build.open));
+    b.classList.toggle('on', c === dog.mode || (c === 'away' && dog.mode === 'chase') || (c === 'build' && build.open) || (c === 'journal' && sheetKind === 'journal'));
     b.classList.toggle('pulse', G.started && !!gl && gl.ui === c && !(c === 'build' && build.open) && !(gl.at && gl.at()));
-    if (c !== 'build') b.hidden = G.goal < 3;
+    if (c !== 'build' && c !== 'journal') b.hidden = G.goal < 3;
   });
   renderPalette(); renderPanel();
 }
@@ -1140,30 +1768,54 @@ let saveT = 0;
 function queueSave() { saveT = 1.5; }
 function save() {
   if (!G.started) return;
+  // v2 adds the basket, bag, rosettes, journal, orders, weather and each hen's breed, trait and hearts. v1 saves still load.
   const data = {
-    v: 1, seed: SEED, day: G.day, clock: G.clock, eggs: G.eggs, cleared: G.cleared, goal: G.goal, stats: G.stats,
+    v: 2, seed: SEED, day: G.day, clock: G.clock, eggs: G.eggs, cleared: G.cleared, goal: G.goal, stats: G.stats,
+    basket: G.basket, bag: G.bag, xp: G.xp, journal: G.journal, orders: G.orders, orderSeq: G.orderSeq, sinceFind: G.sinceFind,
+    weather: G.weather, today: G.today, summaryShown: G.summaryShown,
     gone: obstacles.filter(o => !o.alive).map(o => o.id),
-    items: items.map(i => ({ t: i.t, x: i.x, z: i.z, r: i.r, open: i.open, eggs: i.eggs, brood: i.brood, grow: i.grow, servings: i.servings })),
-    hens: hens.map(h => ({ name: h.name, color: h.color, chick: h.chick, rooster: h.rooster, cock: h.cock, x: h.x, z: h.z, fed: h.fed, spooked: h.spooked, rough: h.rough, laid: h.laid, housed: h.state === 'housed' ? items.indexOf(h.coop!) : -1 })),
+    items: items.map(i => ({ t: i.t, x: i.x, z: i.z, r: i.r, open: i.open, eggs: i.eggs, brood: i.brood, grow: i.grow, servings: i.servings, kinds: i.kinds, bag: i.bag, gift: i.extra?.gift, who: i.extra?.who, w: i.w, h: i.h, spent: i.spent })),
+    hens: hens.map(h => ({ name: h.name, color: h.color, chick: h.chick, rooster: h.rooster, cock: h.cock, x: h.x, z: h.z, fed: h.fed, spooked: h.spooked, rough: h.rough, laid: h.laid, housed: h.state === 'housed' ? items.indexOf(h.coop!) : -1, breed: h.breed, trait: h.trait, hearts: h.hearts, petted: h.petted })),
     farmer: { x: farmer.x, z: farmer.z },
   };
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch { /* storage unavailable: the farm lasts for this visit only */ }
 }
 function newFarm() {
-  addItem('coop', 0, -5, 0, { eggs: 2 });
-  for (let i = 0; i < 3; i++) addHen({ x: -3 + i * 3 + R(), z: 1 + R() * 3, fed: 0.5 });
+  addItem('coop', 0, -5, 0, { eggs: 2, kinds: ['cream', 'brown'] });
+  addItem('board', 6.5, -1.5, 0); // clear of the coop's sides, so it can be extended either way
+  (['leghorn', 'rir', 'orpington'] as BreedId[]).forEach((b, i) => addHen({ x: -3 + i * 3 + R(), z: 1 + R() * 3, fed: 0.5, breed: b }));
+  G.orders.push(makeOrder());
+  for (const b of items) if (b.t === 'board') refreshItem(b);
+}
+/** Older farms have no noticeboard: put one beside the first coop. */
+function ensureBoard() {
+  if (items.some(i => i.t === 'board')) return;
+  const c = coops()[0], base = c ? { x: c.x, z: c.z } : { x: 0, z: -5 };
+  for (const [dx, dz] of [[6.5, 3.5], [-6.5, 3.5], [4.5, 6], [-4.5, 6], [0, 7.5], [8, 2]]) {
+    const x = Math.round(base.x + dx), z = Math.round(base.z + dz);
+    if (canPlace('board', 0, x, z) && dist(x, z, farmer.x, farmer.z) > 1.2) { addItem('board', x, z, 0); return; }
+  }
+  addItem('board', Math.round(base.x + 4.5), Math.round(base.z + 0.8), 0);
 }
 function loadFarm(s: any) {
   Object.assign(G, { day: s.day, clock: s.clock, eggs: s.eggs, cleared: s.cleared, goal: s.goal }); Object.assign(G.stats, s.stats);
+  if (s.v >= 2) {
+    Object.assign(G, { basket: s.basket || { cream: s.eggs }, bag: s.bag || {}, xp: s.xp || 0, orders: s.orders || [], orderSeq: s.orderSeq || 0, sinceFind: s.sinceFind || 0, weather: s.weather || 'clear', summaryShown: !!s.summaryShown });
+    Object.assign(G.journal, s.journal || {}); Object.assign(G.today, s.today || {});
+  } else G.basket = { cream: s.eggs }; // a v1 farm: every egg so far was cream
+  G.eggs = basketTotal(); G.level = levelFor(G.xp);
   for (const id of s.gone) if (obstacles[id]) clearObstacle(obstacles[id], true);
-  for (const i of s.items) addItem(i.t, i.x, i.z, i.r, { open: i.open, eggs: i.eggs, brood: i.brood, grow: i.grow, servings: i.servings });
+  for (const i of s.items) { if (!DEFS[i.t]) continue; const it = addItem(i.t, i.x, i.z, i.r, { open: i.open, eggs: i.eggs, brood: i.brood, grow: i.grow, servings: i.servings, kinds: i.kinds || [], bag: i.bag, w: i.w || 1, h: i.h || 1, spent: i.spent || 0 }); if (i.gift) Object.assign(it.extra, { gift: i.gift, who: i.who }); }
   for (const h of s.hens) {
-    const n = addHen({ name: h.name, color: h.color, chick: h.chick, rooster: h.rooster, x: h.x, z: h.z, fed: h.fed, spooked: h.spooked, rough: h.rough, laid: h.laid });
+    const n = addHen({ name: h.name, color: h.color, chick: h.chick, rooster: h.rooster, x: h.x, z: h.z, fed: h.fed, spooked: h.spooked, rough: h.rough, laid: h.laid, breed: h.breed, trait: h.trait, hearts: h.hearts || 0, petted: !!h.petted });
     n.cock = h.cock;
     if (h.housed >= 0 && items[h.housed]) { n.coop = items[h.housed]; n.state = 'housed'; n.model.group.visible = false; }
   }
   farmer.x = s.farmer.x; farmer.z = s.farmer.z; dog.x = farmer.x + 1.5; dog.z = farmer.z + 1;
   G.sky = phase() === 'night' ? 1 : 0;
+  ensureBoard();
+  if (!G.orders.length) G.orders.push(makeOrder());
+  for (const b of items) if (b.t === 'board') refreshItem(b);
 }
 function start(fresh: boolean) {
   initAudio();
@@ -1209,18 +1861,19 @@ function step(dt: number) {
     if (G.clock >= CYCLE) { G.clock -= CYCLE; dawn(); }
     if (saveT > 0) { saveT -= dt; if (saveT <= 0) save(); }
     for (const i of items) {
-      if (i.t === 'patch' && i.grow >= 0 && i.grow < 1) { const b = i.grow; i.grow += dt / 70; if (i.grow >= 1) { i.grow = 1; i.servings = 8; } if (((b * 6) | 0) !== ((i.grow * 6) | 0) || i.grow >= 1) refreshItem(i); }
+      if (i.t === 'patch' && i.grow >= 0 && i.grow < 1) { const b = i.grow; i.grow += (dt / 70) * patchGrowth(i); if (i.grow >= 1) { i.grow = 1; i.servings = 8; } if (((b * 6) | 0) !== ((i.grow * 6) | 0) || i.grow >= 1) refreshItem(i); }
       if (i.pop !== undefined && i.pop < 1) { i.pop = Math.min(1, i.pop + dt * 3.5); i.mesh.scale.setScalar(1 + Math.sin(i.pop * Math.PI) * 0.22); }
       if (i.t === 'gate') i.extra.leaf.rotation.y = lerp(i.extra.leaf.rotation.y, i.open ? 1.45 : 0, Math.min(1, dt * 6));
+      if (i.anims) for (const a of i.anims) a(G.clock, dt, 1);
+      if (i.t === 'parcel' || i.t === 'fairy' || i.t === 'mushrooms') i.mesh.position.y = Math.abs(Math.sin(G.clock * 2.4)) * (i.t === 'parcel' ? 0.15 : 0.03);
     }
+    // the day's end: once the night starts, the card that closes the day
+    if (phase() === 'night' && !G.summaryShown) { G.summaryShown = true; sfx.dusk(); queueSheet(summaryHtml, 'summary'); }
+    while (levelQueue.length) { const l = levelQueue.shift()!; sfx.level(); puff(farmer.x, 1.5, farmer.z, 0xa98bd8, 16, 4); queueSheet(() => levelHtml(l)); }
   }
+  updateFlyers(dt); updateSniff(dt); updateRain(dt); updateButterflies(dt);
   updateFarmer(dt); updateDog(dt); updateHens(dt); updateHawk(dt); updatePred(fox, dt); updatePred(snake, dt); updateGoals(dt);
-  if (build.ghost) {
-    const s = snap(build.sel!, build.rot, build.x, build.z);
-    build.ghost.visible = build.has; build.ghost.position.set(s.x, 0.03, s.z);
-    const ok = canPlace(build.sel!, build.rot, s.x, s.z) && G.eggs >= DEFS[build.sel!].cost;
-    if (ok !== build.ok) { build.ok = ok; build.ghost.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) m.material = ok ? ghostOk : ghostBad; }); }
-  }
+  updateGhost(dt);
   for (const p of particles) if (p.life > 0) {
     p.life -= dt; p.vy -= 9 * dt;
     p.m.position.x += p.vx * dt; p.m.position.y = Math.max(0.03, p.m.position.y + p.vy * dt); p.m.position.z += p.vz * dt;
@@ -1237,13 +1890,14 @@ function step(dt: number) {
 let last = performance.now();
 function frame(now: number) {
   const dt = Math.min(0.033, (now - last) / 1000); last = now;
-  if (!paused) step(dt);
+  if (!paused && !sheetOpen) step(dt); else updateHud();
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
-if (saved && saved.v === 1) { try { loadFarm(saved); } catch { saved = null; newFarm(); } } else { saved = null; newFarm(); }
+if (saved && (saved.v === 1 || saved.v === 2)) { try { loadFarm(saved); } catch (e) { console.error(e); saved = null; newFarm(); } } else { saved = null; newFarm(); }
+fillIcons();
 $('ovBtn').textContent = saved ? `Continue, day ${G.day}` : 'Start the farm';
 ($('ovBtn') as HTMLButtonElement).disabled = false;
 $('ovNew').hidden = !saved;
-(window as any).__hs = { renderer, scene, screen: (x: number, y: number, z: number) => { const v = new THREE.Vector3(x, y, z).project(camera); return [((v.x + 1) / 2) * window.innerWidth, ((1 - v.y) / 2) * window.innerHeight]; }, G, farmer, dog, hawk, fox, snake, hens, items, obstacles, standing, step, whistle, addItem, buyBird, doInteract, findInteract, toggleBuild, selectBuild, placeAt, save, DAY, DUSK, CYCLE };
+(window as any).__hs = { build, renderer, scene, screen: (x: number, y: number, z: number) => { const v = new THREE.Vector3(x, y, z).project(camera); return [((v.x + 1) / 2) * window.innerWidth, ((1 - v.y) / 2) * window.innerHeight]; }, G, farmer, dog, hawk, fox, snake, hens, items, obstacles, standing, step, giveFind, addXP, addEggs, dawn, openJournal, openOrders, fillOrder, pet, makeOrder, whistle, addItem, buyBird, doInteract, findInteract, toggleBuild, selectBuild, placeAt, save, DAY, DUSK, CYCLE };
 requestAnimationFrame(frame);

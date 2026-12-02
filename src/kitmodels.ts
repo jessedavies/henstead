@@ -31,6 +31,8 @@ const LOOKS: Record<number, [string, number]> = {
   [HEN_COLORS[2]]: ['chicken_plushie_A', 0x8a8a96],
   [HEN_COLORS[3]]: ['chicken_plushie_A', 0xf6d9a0],
   [HEN_COLORS[4]]: ['chicken_plushie_B', 0xc79a86],
+  0x9fb3c8: ['chicken_plushie_A', 0xb3c6de], // Araucana
+  0xa9b27c: ['chicken_plushie_A', 0xc3cd86], // Olive Egger
 };
 
 /** KayKit chicken plush. `head` pivots the whole bird forward at the beak, for pecking. */

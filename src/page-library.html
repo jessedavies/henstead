@@ -211,6 +211,10 @@ section { padding-top: 56px; }
 /* Ideas */
 .ideas { display: grid; gap: 14px; }
 .idea { background: var(--paper); border-radius: var(--r-l); padding: 18px 20px; box-shadow: var(--lift); display: grid; grid-template-columns: 56px 1fr; gap: 14px; }
+table.sys { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.sys th { text-align: left; font: 800 11px var(--body); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); padding: 6px 8px; border-bottom: 2px solid var(--lip); }
+table.sys td { padding: 7px 8px; border-bottom: 1px dashed var(--line); vertical-align: top; }
+table.sys td b { font-family: var(--display); }
 .idea .n { width: 56px; height: 56px; border-radius: var(--r-m); display: grid; place-items: center; font: 800 26px var(--display); background: var(--wheat); box-shadow: 0 4px 0 var(--wheat-lip); }
 .idea.later .n { background: var(--paper-2); box-shadow: 0 4px 0 var(--lip); color: var(--ink-2); }
 .idea h3 { margin-bottom: 6px; }
@@ -227,7 +231,11 @@ section { padding-top: 56px; }
 .ref .take { font-weight: 800; color: var(--leaf-lip); font-size: 13px; }
 .loading { position: fixed; inset: 0; display: grid; place-items: center; background: var(--meadow); z-index: 20; font: 800 22px var(--display); }
 footer { margin-top: 60px; color: var(--ink-2); font-size: 13px; }
-@media (max-width: 560px) { h2 { font-size: 28px; } .grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); } .hen { grid-template-columns: 90px 1fr; } .hen .portrait { width: 90px; height: 90px; } .idea { grid-template-columns: 1fr; } .idea .n { width: 44px; height: 44px; font-size: 21px; } .idea ul { padding-left: 16px; } }
+@media (max-width: 560px) { h2 { font-size: 28px; } .grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); } .hen { grid-template-columns: 90px 1fr; } .hen .portrait { width: 90px; height: 90px; } .idea { grid-template-columns: 1fr; } table.sys { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.sys th { text-align: left; font: 800 11px var(--body); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); padding: 6px 8px; border-bottom: 2px solid var(--lip); }
+table.sys td { padding: 7px 8px; border-bottom: 1px dashed var(--line); vertical-align: top; }
+table.sys td b { font-family: var(--display); }
+.idea .n { width: 44px; height: 44px; font-size: 21px; } .idea ul { padding-left: 16px; } }
 </style>
 
 <div class="loading" id="loading">Unpacking the models…</div>
@@ -241,7 +249,8 @@ footer { margin-top: 60px; color: var(--ink-2); font-size: 13px; }
   <a href="#extras">More KayKit</a>
   <a href="#kit">Raw kit</a>
   <a href="#ui">UI kit</a>
-  <a href="#discovery">Discovery</a>
+  <a href="#systems">Systems</a>
+  <a href="#discovery">Direction</a>
   <a href="#refs">References</a>
   <a class="play btn wheat" href="../">Play Henstead</a>
 </nav>
@@ -271,7 +280,7 @@ footer { margin-top: 60px; color: var(--ink-2); font-size: 13px; }
       <div class="note"><span class="tag fix">Tone</span><h3>No tone mapping</h3><p>The game renders linear light straight to the screen, so bright sun clips to flat colour and the soft gradients baked into the KayKit atlases wash out. ACES tone mapping with a warmer, lower sun brings them back.</p></div>
       <div class="note"><span class="tag fix">Grounding</span><h3>Nothing touches the ground</h3><p>Hard PCF shadows and no ambient occlusion make props look pasted on. Soft shadows from a lower, warmer sun give every hen, rock and fence post a readable contact shadow, which is most of the "toy diorama" feel in KayKit's own renders. Screen-space AO helps on desktop but is too heavy for iPad and shows artifacts, so it's off in the proposal.</p></div>
       <div class="note"><span class="tag fix">Life</span><h3>Everything is still</h3><p>Hens slide, trees freeze. A little squash-and-bob on idle animals, a breeze in the trees and butterflies over the flowers make the clearing feel alive at almost no cost.</p></div>
-      <div class="note"><span class="tag fix">Trees</span><h3>Why trees vanish</h3><p>It isn't render distance. <code>fadeTrees()</code> shrinks every tree in a wide wedge between the camera and the farmer to 10% size, so trees you're looking at pop away. Fix: fade (dither) only trees that actually cover the farmer or a hen, and never scale them.</p></div>
+      <div class="note"><span class="tag fix">Trees</span><h3>Why trees vanished (fixed)</h3><p>It wasn't render distance: <code>fadeTrees()</code> shrank every tree in a wedge in front of the camera. Now a tree dithers out only when it covers the farmer, the dog or a hen, and keeps its size and shadow.</p></div>
     </div>
   </section>
 
@@ -321,10 +330,19 @@ footer { margin-top: 60px; color: var(--ink-2); font-size: 13px; }
     <div class="kit" id="uikit"></div>
   </section>
 
+  <section id="systems">
+    <div class="lede">
+      <span class="eyebrow">07 · Systems</span>
+      <h2>How the farm rewards you</h2>
+      <p>Read straight from <code>src/content.ts</code>, so these tables are always what the game does. The reasoning is in <code>docs/GAME_DESIGN.md</code>.</p>
+    </div>
+    <div class="kit" id="systemsKit"></div>
+  </section>
+
   <section id="discovery">
     <div class="lede">
-      <span class="eyebrow">07 · Direction</span>
-      <h2>Clearing should uncover things</h2>
+      <span class="eyebrow">08 · Direction</span>
+      <h2>Clearing uncovers things</h2>
       <p>Clearing is a chore with no payoff beyond space. The smallest change that fixes it reuses what exists: give some bushes, rocks and stumps something hidden underneath, and give finds somewhere to live.</p>
     </div>
     <div class="ideas" id="ideas"></div>
@@ -332,7 +350,7 @@ footer { margin-top: 60px; color: var(--ink-2); font-size: 13px; }
 
   <section id="refs">
     <div class="lede">
-      <span class="eyebrow">08 · References</span>
+      <span class="eyebrow">09 · References</span>
       <h2>What we're borrowing, and from whom</h2>
       <p>Character-led apps and games found on Mobbin. Linked, not copied: what matters is the pattern each one gets right.</p>
     </div>
